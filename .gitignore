@@ -1,0 +1,7 @@
+/[Ll]ibrary/
+/[Bb]uild/
+cmake_build_VS2022.bat
+cmake_refresh_VS2022.bat
+
+# Visual Studio cache directory
+.vs/
