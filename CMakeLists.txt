@@ -12,6 +12,12 @@ include(GNUInstallDirs)
 option(GAMES_BUILD_CLIENT "Build the Qt client application" ON)
 option(GAMES_BUILD_SERVER "Build the (non-Qt) server application" ON)
 
+if(DEFINED ENV{BOOST_ROOT} AND NOT CMAKE_PREFIX_PATH)
+    list(APPEND CMAKE_PREFIX_PATH "$ENV{BOOST_ROOT}")
+endif()
+
+add_subdirectory(Networking EXCLUDE_FROM_ALL)
+
 add_subdirectory(common)
 
 if(GAMES_BUILD_CLIENT)
