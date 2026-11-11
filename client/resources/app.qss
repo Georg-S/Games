@@ -61,11 +61,6 @@ QComboBox QAbstractItemView {
     selection-color: #ffffff;
 }
 
-QMenuBar::item {
-    padding: 4px 10px;
-    background: transparent;
-}
-
 QMenu::item {
     padding: 4px 24px 4px 20px;
 }
