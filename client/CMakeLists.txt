@@ -9,10 +9,13 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS "include")
 qt_standard_project_setup()
 
 set (HEADERS	"include/mainwindow.ui"
-				"include/MainWindow.hpp")
+				"include/settingsdialog.ui"
+				"include/MainWindow.hpp"
+				"include/SettingsDialog.hpp")
 
 set(SOURCES "src/main.cpp"
-			"src/MainWindow.cpp")
+			"src/MainWindow.cpp"
+			"src/SettingsDialog.cpp")
 			
 source_group("\\Header Files" FILES ${HEADERS})
 source_group("\\Source Files" FILES ${SOURCES})
