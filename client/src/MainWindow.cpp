@@ -1,6 +1,9 @@
 #include "MainWindow.hpp"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QDir>
+#include <QMessageBox>
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_ui(std::make_unique<Ui::MainWindow>())
 {
@@ -14,24 +17,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_ui(std::make_un
 	QMenu* helpMenu = m_ui->menubar->addMenu(tr("&Help"));
 	helpMenu->addAction(m_ui->actionAbout);
 
-	connect(m_ui->actionSettings, &QAction::triggered, this, &MainWindow::on_actionSettings_triggered);
-	connect(m_ui->actionQuit, &QAction::triggered, this, &MainWindow::on_actionQuit_triggered);
-	connect(m_ui->actionAbout, &QAction::triggered, this, &MainWindow::on_actionAbout_triggered);
+	connect(m_ui->actionSettings, &QAction::triggered, this, [this]()
+	{
+		if (m_settingsDialog->exec() == QDialog::Accepted)
+			m_settingsDialog->saveSettings(m_settingsFilePath);
+	});
+	connect(m_ui->actionQuit, &QAction::triggered, this, []()
+	{
+		QApplication::quit();
+	});
+	connect(m_ui->actionAbout, &QAction::triggered, this, [this]()
+	{
+		QMessageBox::about(this, tr("About Games"), tr("Games client"));
+	});
 
 	m_settingsDialog = std::make_unique<SettingsDialog>(this);
-}
-
-void MainWindow::on_actionSettings_triggered()
-{
-	m_settingsDialog->show();
-}
-
-void MainWindow::on_actionQuit_triggered()
-{
-	QApplication::quit();
-}
-
-void MainWindow::on_actionAbout_triggered()
-{
-	QMessageBox::about(this, tr("About Games"), tr("Games client"));
+	m_settingsFilePath = QDir(QCoreApplication::applicationDirPath()).filePath("GamesClient.ini");
+	m_settingsDialog->loadSettings(m_settingsFilePath);
 }
