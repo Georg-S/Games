@@ -16,6 +16,9 @@
   <property name="windowTitle">
    <string>Settings</string>
   </property>
+  <property name="windowFlags">
+   <set>Qt::WindowType::Dialog|Qt::WindowType::MSWindowsFixedSizeDialogHint|Qt::WindowType::WindowTitleHint</set>
+  </property>
   <layout class="QVBoxLayout" name="verticalLayout">
    <item>
     <layout class="QFormLayout" name="settingsFormLayout">
@@ -67,6 +70,30 @@
        </property>
       </widget>
      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="themeLabel">
+        <property name="text">
+         <string>Theme</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QComboBox" name="themeComboBox">
+        <property name="currentIndex">
+         <number>0</number>
+        </property>
+        <item>
+         <property name="text">
+          <string>Dark</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>Light</string>
+         </property>
+        </item>
+       </widget>
+      </item>
     </layout>
    </item>
    <item>
@@ -85,7 +112,7 @@
    <item>
     <widget class="QDialogButtonBox" name="buttonBox">
      <property name="standardButtons">
-      <set>QDialogButtonBox::StandardButton::Ok|QDialogButtonBox::StandardButton::Cancel</set>
+      <set>QDialogButtonBox::StandardButton::Ok</set>
      </property>
     </widget>
    </item>
@@ -98,13 +125,6 @@
    <signal>accepted()</signal>
    <receiver>SettingsDialog</receiver>
    <slot>accept()</slot>
-   <hints/>
-  </connection>
-  <connection>
-   <sender>buttonBox</sender>
-   <signal>rejected()</signal>
-   <receiver>SettingsDialog</receiver>
-   <slot>reject()</slot>
    <hints/>
   </connection>
  </connections>

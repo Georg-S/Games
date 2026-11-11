@@ -5,6 +5,8 @@
 #include <QDir>
 #include <QMessageBox>
 
+#include "Theme.hpp"
+
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_ui(std::make_unique<Ui::MainWindow>())
 {
 	m_ui->setupUi(this);
@@ -20,7 +22,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_ui(std::make_un
 	connect(m_ui->actionSettings, &QAction::triggered, this, [this]()
 	{
 		if (m_settingsDialog->exec() == QDialog::Accepted)
+		{
 			m_settingsDialog->saveSettings(m_settingsFilePath);
+			applyTheme(m_settingsDialog->getTheme());
+		}
 	});
 	connect(m_ui->actionQuit, &QAction::triggered, this, []()
 	{
@@ -34,4 +39,5 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_ui(std::make_un
 	m_settingsDialog = std::make_unique<SettingsDialog>(this);
 	m_settingsFilePath = QDir(QCoreApplication::applicationDirPath()).filePath("GamesClient.ini");
 	m_settingsDialog->loadSettings(m_settingsFilePath);
+	applyTheme(m_settingsDialog->getTheme());
 }

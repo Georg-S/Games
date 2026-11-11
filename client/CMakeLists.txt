@@ -8,14 +8,19 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS "include")
 
 qt_standard_project_setup()
 
+set(CMAKE_AUTORCC ON)
+
 set (HEADERS	"include/mainwindow.ui"
 				"include/settingsdialog.ui"
 				"include/MainWindow.hpp"
-				"include/SettingsDialog.hpp")
+				"include/SettingsDialog.hpp"
+				"include/Theme.hpp")
 
 set(SOURCES "src/main.cpp"
 			"src/MainWindow.cpp"
-			"src/SettingsDialog.cpp")
+			"src/SettingsDialog.cpp"
+			"src/Theme.cpp"
+			"resources/resources.qrc")
 			
 source_group("\\Header Files" FILES ${HEADERS})
 source_group("\\Source Files" FILES ${SOURCES})
@@ -25,6 +30,11 @@ source_group("Other" REGULAR_EXPRESSION "\\.h$|\\.cpp$|\\.stamp$|\\.rule$")
 qt_add_executable(GamesClient ${SOURCES} ${HEADERS})
 target_include_directories(GamesClient PUBLIC include)
 target_link_libraries(GamesClient PRIVATE Qt6::Widgets GamesCommon)
+
+if(WIN32)
+	# dwmapi needed to set the color of the title bar ...
+	target_link_libraries(GamesClient PRIVATE dwmapi)
+endif()
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT GamesClient)
 
 if(MSVC)
