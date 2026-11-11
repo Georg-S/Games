@@ -1,0 +1,102 @@
+QLineEdit, QTextEdit, QPlainTextEdit, QListWidget, QListView {
+    border: 1px solid;
+    border-radius: 3px;
+    padding: 4px;
+    selection-background-color: #2a82da;
+    selection-color: #ffffff;
+}
+
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus {
+    border: 1px solid #2a82da;
+}
+
+QPushButton, QToolButton {
+    border: 1px solid;
+    border-radius: 3px;
+    padding: 5px 12px;
+}
+
+QCheckBox {
+    spacing: 6px;
+}
+
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid;
+    border-radius: 2px;
+}
+
+QCheckBox::indicator:checked {
+    background: #2a82da;
+    border: 1px solid #2a82da;
+    image: url(:/icons/check-dark.svg);
+}
+
+QComboBox {
+    border: 1px solid;
+    border-radius: 3px;
+    padding: 5px 24px 5px 8px;
+}
+
+QComboBox::drop-down {
+    width: 20px;
+    border: none;
+    background: transparent;
+}
+
+QComboBox::drop-down:hover {
+    background: #454548;
+}
+
+QComboBox::down-arrow {
+    image: url(:/icons/arrow-down-dark.svg);
+    width: 12px;
+    height: 12px;
+}
+
+QComboBox QAbstractItemView {
+    border: 1px solid;
+    selection-background-color: #2a82da;
+    selection-color: #ffffff;
+}
+
+QMenuBar::item {
+    padding: 4px 10px;
+    background: transparent;
+}
+
+QMenu::item {
+    padding: 4px 24px 4px 20px;
+}
+
+QMenu::separator {
+    height: 1px;
+    margin: 4px 8px;
+}
+
+QScrollBar:vertical {
+    width: 12px;
+    border: none;
+}
+
+QScrollBar::handle:vertical {
+    border-radius: 6px;
+    min-height: 24px;
+}
+
+QScrollBar:horizontal {
+    height: 12px;
+    border: none;
+}
+
+QScrollBar::handle:horizontal {
+    border-radius: 6px;
+    min-width: 24px;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    height: 0;
+    width: 0;
+}

@@ -24,6 +24,7 @@ set(SOURCES "src/main.cpp"
 			
 source_group("\\Header Files" FILES ${HEADERS})
 source_group("\\Source Files" FILES ${SOURCES})
+source_group("\\UI Files" REGULAR_EXPRESSION "\\.ui$")
 # Put all other files via regex into the "Other" folder, mainly so that the solution doesn't get cluttered by Qt generated files
 source_group("Other" REGULAR_EXPRESSION "\\.h$|\\.cpp$|\\.stamp$|\\.rule$")
 
@@ -31,10 +32,6 @@ qt_add_executable(GamesClient ${SOURCES} ${HEADERS})
 target_include_directories(GamesClient PUBLIC include)
 target_link_libraries(GamesClient PRIVATE Qt6::Widgets GamesCommon)
 
-if(WIN32)
-	# dwmapi needed to set the color of the title bar ...
-	target_link_libraries(GamesClient PRIVATE dwmapi)
-endif()
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT GamesClient)
 
 if(MSVC)

@@ -2,14 +2,9 @@
 
 #include <QApplication>
 #include <QFile>
+#include <QPalette>
 #include <QStyleFactory>
 #include <QTextStream>
-#include <QWidget>
-
-#ifdef _WIN32
-#include <windows.h>
-#include <dwmapi.h>
-#endif
 
 static QString loadStyleSheet(const QString& resourcePath)
 {
@@ -18,6 +13,48 @@ static QString loadStyleSheet(const QString& resourcePath)
 		return {};
 	QTextStream stream(&file);
 	return stream.readAll();
+}
+
+static QPalette darkPalette()
+{
+	QPalette palette;
+	palette.setColor(QPalette::Window, QColor("#252526"));
+	palette.setColor(QPalette::WindowText, QColor("#ffffff"));
+	palette.setColor(QPalette::Base, QColor("#1e1e20"));
+	palette.setColor(QPalette::AlternateBase, QColor("#2d2d30"));
+	palette.setColor(QPalette::Text, QColor("#dcdcdc"));
+	palette.setColor(QPalette::Highlight, QColor("#2a82da"));
+	palette.setColor(QPalette::HighlightedText, QColor("#ffffff"));
+	palette.setColor(QPalette::Button, QColor("#3c3c3f"));
+	palette.setColor(QPalette::ButtonText, QColor("#dcdcdc"));
+	palette.setColor(QPalette::PlaceholderText, QColor("#8c8c8c"));
+	palette.setColor(QPalette::ToolTipBase, QColor("#2d2d30"));
+	palette.setColor(QPalette::ToolTipText, QColor("#dcdcdc"));
+	palette.setColor(QPalette::Disabled, QPalette::WindowText, QColor("#8c8c8c"));
+	palette.setColor(QPalette::Disabled, QPalette::Text, QColor("#8c8c8c"));
+	palette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor("#8c8c8c"));
+	return palette;
+}
+
+static QPalette lightPalette()
+{
+	QPalette palette;
+	palette.setColor(QPalette::Window, QColor("#f0f0f0"));
+	palette.setColor(QPalette::WindowText, QColor("#1e1e1e"));
+	palette.setColor(QPalette::Base, QColor("#ffffff"));
+	palette.setColor(QPalette::AlternateBase, QColor("#e6e6e6"));
+	palette.setColor(QPalette::Text, QColor("#1e1e1e"));
+	palette.setColor(QPalette::Highlight, QColor("#2a82da"));
+	palette.setColor(QPalette::HighlightedText, QColor("#ffffff"));
+	palette.setColor(QPalette::Button, QColor("#e6e6e6"));
+	palette.setColor(QPalette::ButtonText, QColor("#1e1e1e"));
+	palette.setColor(QPalette::PlaceholderText, QColor("#8c8c8c"));
+	palette.setColor(QPalette::ToolTipBase, QColor("#ffffff"));
+	palette.setColor(QPalette::ToolTipText, QColor("#1e1e1e"));
+	palette.setColor(QPalette::Disabled, QPalette::WindowText, QColor("#a0a0a0"));
+	palette.setColor(QPalette::Disabled, QPalette::Text, QColor("#a0a0a0"));
+	palette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor("#a0a0a0"));
+	return palette;
 }
 
 QString themeToString(Theme theme)
@@ -46,22 +83,6 @@ void applyTheme(Theme theme)
 		return;
 
 	app->setStyle(QStyleFactory::create("Fusion"));
-
-	const QString resourcePath = theme == Theme::Dark ? ":/themes/dark.qss" : ":/themes/light.qss";
-	app->setStyleSheet(loadStyleSheet(resourcePath));
-
-	// The OS title bar (the "Games" bar at the very top of the window) is
-	// drawn by Windows, not by Qt — so it can only be themed via DWM here.
-	// Qt 6.8 has no QWindow::setTitleColor() API, hence the direct Win32 call.
-#ifdef _WIN32
-	// DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Windows 11). 0 = light, 1 = dark.
-	const int darkMode = theme == Theme::Dark ? 1 : 0;
-	for (QWidget* topLevel : QApplication::topLevelWidgets())
-	{
-		if (HWND hwnd = reinterpret_cast<HWND>(topLevel->winId()))
-		{
-			DwmSetWindowAttribute(hwnd, 20, &darkMode, sizeof(darkMode));
-		}
-	}
-#endif
+	app->setPalette(theme == Theme::Dark ? darkPalette() : lightPalette());
+	app->setStyleSheet(loadStyleSheet(":/app.qss"));
 }
