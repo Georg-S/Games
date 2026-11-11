@@ -16,6 +16,10 @@ set (HEADERS	"include/mainwindow.ui"
 				"include/SettingsDialog.hpp"
 				"include/Theme.hpp")
 
+set(QT_FILES "include/mainwindow.ui"
+			 "include/settingsdialog.ui"
+			 "resources/resources.qrc")
+
 set(SOURCES "src/main.cpp"
 			"src/MainWindow.cpp"
 			"src/SettingsDialog.cpp"
@@ -24,11 +28,11 @@ set(SOURCES "src/main.cpp"
 			
 source_group("\\Header Files" FILES ${HEADERS})
 source_group("\\Source Files" FILES ${SOURCES})
-source_group("\\UI Files" REGULAR_EXPRESSION "\\.ui$")
+source_group("\\Qt Files" FILES ${QT_FILES})
 # Put all other files via regex into the "Other" folder, mainly so that the solution doesn't get cluttered by Qt generated files
 source_group("Other" REGULAR_EXPRESSION "\\.h$|\\.cpp$|\\.stamp$|\\.rule$")
 
-qt_add_executable(GamesClient ${SOURCES} ${HEADERS})
+qt_add_executable(GamesClient ${SOURCES} ${HEADERS} ${QT_FILES})
 target_include_directories(GamesClient PUBLIC include)
 target_link_libraries(GamesClient PRIVATE Qt6::Widgets GamesCommon)
 
