@@ -48,6 +48,20 @@ install(TARGETS GamesClient
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
+# Public CA certificate shipped with the client so it can verify the server
+set(GAMES_CA_CERT "${CMAKE_SOURCE_DIR}/config/ca.crt")
+if(EXISTS "${GAMES_CA_CERT}")
+    add_custom_command(TARGET GamesClient POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:GamesClient>/config"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GAMES_CA_CERT}" "$<TARGET_FILE_DIR:GamesClient>/config/ca.crt"
+    )
+    install(FILES "${GAMES_CA_CERT}"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}/config"
+    )
+else()
+    message(STATUS "TLS CA certificate not found at ${GAMES_CA_CERT} (run Networking/tools/generate_certificates.ps1 or .sh to create it)")
+endif()
+
 if(WIN32 OR APPLE)
     qt_generate_deploy_app_script(
         TARGET GamesClient

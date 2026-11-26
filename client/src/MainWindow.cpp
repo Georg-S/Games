@@ -37,7 +37,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_ui(std::make_un
 	});
 
 	m_settingsDialog = std::make_unique<SettingsDialog>(this);
-	m_settingsFilePath = QDir(QCoreApplication::applicationDirPath()).filePath("GamesClient.ini");
+	const QDir appDir(QCoreApplication::applicationDirPath());
+	m_settingsFilePath = appDir.filePath("GamesClient.ini");
+	m_caCertFilePath = appDir.filePath("config/ca.crt");
 	m_settingsDialog->loadSettings(m_settingsFilePath);
 	applyTheme(m_settingsDialog->getTheme());
 }
