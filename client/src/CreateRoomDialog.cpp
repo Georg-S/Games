@@ -24,12 +24,18 @@ CreateRoomDialog::CreateRoomDialog(QWidget* parent)
 	m_descriptionLabel->setAlignment(Qt::AlignTop | Qt::AlignLeft);
 	m_descriptionLabel->setMinimumHeight(68);
 	m_opponentCombo = new QComboBox(this);
+	m_difficultyCombo = new QComboBox(this);
+	m_difficultyCombo->addItem(tr("Easy"), 1);
+	m_difficultyCombo->addItem(tr("Normal"), 2);
+	m_difficultyCombo->addItem(tr("Hard"), 3);
+	m_difficultyCombo->setCurrentIndex(1);
 	m_sideCombo = new QComboBox(this);
 
 	form->addRow(tr("Game:"), m_gameCombo);
 	form->addRow(tr("Mode:"), m_modeCombo);
 	form->addRow(tr("Description:"), m_descriptionLabel);
 	form->addRow(tr("Opponent:"), m_opponentCombo);
+	form->addRow(tr("AI Difficulty:"), m_difficultyCombo);
 	form->addRow(tr("Side:"), m_sideCombo);
 	rootLayout->addLayout(form);
 
@@ -46,6 +52,8 @@ CreateRoomDialog::CreateRoomDialog(QWidget* parent)
 		[this](int) { populateModesForSelectedGame(); });
 	connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
 		[this](int) { updateSelectedModeDetails(); });
+	connect(m_opponentCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+		[this](int) { updateDifficultyVisibility(); });
 	connect(m_createButton, &QPushButton::clicked, this, &QDialog::accept);
 	connect(cancelButton, &QPushButton::clicked, this, &QDialog::reject);
 
@@ -112,6 +120,35 @@ void CreateRoomDialog::updateSelectedModeDetails()
 	m_sideCombo->addItem(tr("Auto"), -1);
 	for (size_t i = 0; i < entry->seatLabels.size(); ++i)
 		m_sideCombo->addItem(QString::fromUtf8(entry->seatLabels[i].c_str()), static_cast<int>(i));
+
+	updateDifficultyVisibility();
+}
+
+void CreateRoomDialog::updateDifficultyVisibility()
+{
+	const auto* entry = currentEntry();
+	const bool isAi = entry != nullptr
+		&& m_opponentCombo->currentIndex() >= 0
+		&& static_cast<Games::OpponentKind>(m_opponentCombo->currentData().toInt()) == Games::OpponentKind::Ai;
+
+	m_difficultyCombo->clear();
+	if (!isAi || entry->aiDifficultyLabels.empty())
+	{
+		m_difficultyCombo->addItem(tr("—"), 0);
+		m_difficultyCombo->setEnabled(false);
+
+		return;
+	}
+
+	for (size_t i = 0; i < entry->aiDifficultyLabels.size(); ++i)
+	{
+		m_difficultyCombo->addItem(
+			QString::fromUtf8(entry->aiDifficultyLabels[i].c_str()),
+			static_cast<int>(i + 1));
+	}
+
+	m_difficultyCombo->setCurrentIndex(static_cast<int>(entry->aiDifficultyLabels.size() / 2));
+	m_difficultyCombo->setEnabled(entry->aiDifficultyLabels.size() > 1);
 }
 
 const Games::CatalogEntry* CreateRoomDialog::currentEntry() const
@@ -135,6 +172,9 @@ Games::CreateRoomMsg CreateRoomDialog::buildRequest() const
 		req.mode = entry->mode;
 		req.opponentKind = static_cast<Games::OpponentKind>(m_opponentCombo->currentData().toInt());
 		req.preferredSeat = static_cast<int8_t>(m_sideCombo->currentData().toInt());
+		req.aiDifficulty = (req.opponentKind == Games::OpponentKind::Ai)
+			? static_cast<uint8_t>(m_difficultyCombo->currentData().toInt())
+			: uint8_t{ 0 };
 	}
 
 	return req;

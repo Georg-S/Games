@@ -158,6 +158,7 @@ namespace Games
 		bool supportsAi = false;
 		bool supportsClock = false;
 		std::vector<std::string> seatLabels;
+		std::vector<std::string> aiDifficultyLabels;
 	};
 
 	/// Server -> Client list of all supported game modes.

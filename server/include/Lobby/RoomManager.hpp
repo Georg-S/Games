@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "Bots/BotWorker.hpp"
 #include "GameCore/IGame.hpp"
 #include "Protocol.hpp"
 
@@ -77,6 +78,8 @@ struct LobbyRoom
 	std::unique_ptr<GameCore::IGame> game;
 	std::vector<GameHistoryEntry> history;
 	std::optional<PendingRoomRequest> pendingRequest;
+	uint64_t stateGeneration = 0;
+	bool botJobInFlight = false;
 
 	Games::RoomSummary toSummary() const;
 };
@@ -103,6 +106,11 @@ public:
 	GameSessionResult offerDraw(uint32_t roomId, const std::string& username);
 	GameSessionResult requestTakeback(uint32_t roomId, const std::string& username);
 	GameSessionResult respondToRequest(uint32_t roomId, const std::string& username, Games::RequestKind kind, bool accept);
+
+	/// Collects BotJobs for all active rooms where it is currently an AI seat's turn and no job is in flight.
+	std::vector<BotJob> collectDueBotJobs();
+	/// Applies a completed BotResult if its stateGeneration still matches the room; stale results are discarded.
+	GameSessionResult applyBotAction(const BotResult& result);
 
 	/// Cleans up waiting rooms hosted by `username` and removes them from spectator lists on disconnect.
 	struct DisconnectCleanup

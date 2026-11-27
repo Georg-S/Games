@@ -71,11 +71,14 @@ TEST_CASE("Lobby messages round-trip cleanly")
 	{
 		CatalogMsg in;
 		in.entries.push_back(CatalogEntry{
-			2, 3, "Chess", "Fog of War", "1-square vision radius", 2, false, true, { "White", "Black" }
+			2, 3, "Chess", "Fog of War", "1-square vision radius", 2, false, true, { "White", "Black" }, {}
+		});
+		in.entries.push_back(CatalogEntry{
+			2, 0, "Chess", "Normal", "Standard", 2, true, true, { "White", "Black" }, { "Easy", "Normal", "Hard" }
 		});
 		CatalogMsg out;
 		REQUIRE(roundTrip(in, out));
-		REQUIRE(out.entries.size() == 1);
+		REQUIRE(out.entries.size() == 2);
 		CHECK(out.entries[0].gameType == 2);
 		CHECK(out.entries[0].mode == 3);
 		CHECK(out.entries[0].gameName == "Chess");
@@ -83,6 +86,8 @@ TEST_CASE("Lobby messages round-trip cleanly")
 		CHECK(out.entries[0].supportsClock);
 		CHECK_FALSE(out.entries[0].supportsAi);
 		CHECK(out.entries[0].seatLabels == std::vector<std::string>{ "White", "Black" });
+		CHECK(out.entries[0].aiDifficultyLabels.empty());
+		CHECK(out.entries[1].aiDifficultyLabels == std::vector<std::string>{ "Easy", "Normal", "Hard" });
 	}
 
 	SUBCASE("RoomListMsg and RoomInfoMsg")

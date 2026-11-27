@@ -19,6 +19,7 @@ namespace GameCore
 		bool supportsAi = false;
 		bool supportsClock = false;
 		std::vector<std::string> seatLabels;
+		std::vector<std::string> aiDifficultyLabels; // 1-based difficulty tiers (empty when supportsAi == false)
 	};
 
 	/// Central registry of all supported game modes and factory for IGame / IAiPlayer instances.

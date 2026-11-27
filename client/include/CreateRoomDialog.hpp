@@ -23,6 +23,7 @@ public:
 private:
 	void populateModesForSelectedGame();
 	void updateSelectedModeDetails();
+	void updateDifficultyVisibility();
 	const Games::CatalogEntry* currentEntry() const;
 
 	std::vector<Games::CatalogEntry> m_entries;
@@ -30,6 +31,7 @@ private:
 	QComboBox* m_modeCombo = nullptr;
 	QLabel* m_descriptionLabel = nullptr;
 	QComboBox* m_opponentCombo = nullptr;
+	QComboBox* m_difficultyCombo = nullptr;
 	QComboBox* m_sideCombo = nullptr;
 	QPushButton* m_createButton = nullptr;
 };

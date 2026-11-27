@@ -19,7 +19,8 @@ namespace GameCore
 			2,
 			true,
 			false,
-			{ "X", "O" }
+			{ "X", "O" },
+			{ "Optimal" }
 		});
 
 		m_modes.push_back(GameModeInfo{
@@ -30,7 +31,8 @@ namespace GameCore
 			2,
 			true,
 			false,
-			{ "Yellow", "Red" }
+			{ "Yellow", "Red" },
+			{ "Easy", "Normal", "Hard" }
 		});
 
 		m_modes.push_back(GameModeInfo{
@@ -41,7 +43,8 @@ namespace GameCore
 			2,
 			true,
 			true,
-			{ "White", "Black" }
+			{ "White", "Black" },
+			{ "Easy", "Normal", "Hard" }
 		});
 
 		m_modes.push_back(GameModeInfo{
@@ -52,7 +55,8 @@ namespace GameCore
 			2,
 			false,
 			true,
-			{ "White", "Black" }
+			{ "White", "Black" },
+			{}
 		});
 
 		m_modes.push_back(GameModeInfo{
@@ -63,7 +67,8 @@ namespace GameCore
 			2,
 			false,
 			true,
-			{ "White", "Black" }
+			{ "White", "Black" },
+			{}
 		});
 
 		m_modes.push_back(GameModeInfo{
@@ -74,7 +79,8 @@ namespace GameCore
 			2,
 			false,
 			true,
-			{ "White", "Black" }
+			{ "White", "Black" },
+			{}
 		});
 	}
 
@@ -125,13 +131,23 @@ namespace GameCore
 			return std::make_unique<TicTacToeAi>();
 		if (id == kConnectFourClassicMode)
 		{
-			const int depth = (difficulty > 0) ? std::clamp(difficulty, 1, 8) : 5;
+			// Difficulty tiers: 1 = Easy, 2 (or 0/default) = Normal, 3 = Hard (Pi-friendly depths)
+			int depth = 4;
+			if (difficulty == 1)
+				depth = 2;
+			else if (difficulty >= 3)
+				depth = 5;
 
 			return std::make_unique<ConnectFourAi>(depth);
 		}
 		if (id == kChessNormalMode)
 		{
-			const int depth = (difficulty > 0) ? std::clamp(difficulty, 1, 5) : 3;
+			// Keep search depths shallow so a Raspberry Pi server stays responsive
+			int depth = 2;
+			if (difficulty == 1)
+				depth = 1;
+			else if (difficulty >= 3)
+				depth = 3;
 
 			return std::make_unique<ChessAi>(depth);
 		}

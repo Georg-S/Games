@@ -44,6 +44,7 @@ Games::CatalogMsg RoomManager::buildCatalogMessage()
 		entry.supportsAi = info.supportsAi;
 		entry.supportsClock = info.supportsClock;
 		entry.seatLabels = info.seatLabels;
+		entry.aiDifficultyLabels = info.aiDifficultyLabels;
 		msg.entries.push_back(std::move(entry));
 	}
 
@@ -244,6 +245,8 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 		room.game->forfeit(seat, GameCore::EndReason::Resign);
 		room.status = Games::RoomStatus::Finished;
 		room.pendingRequest.reset();
+		++room.stateGeneration;
+		room.botJobInFlight = false;
 		res.gameOver = buildGameOver(roomId, *room.game->result());
 		res.notifyUsers = collectHumanParticipants(room);
 		res.initialViews = buildAllParticipantViews(room);
@@ -291,6 +294,8 @@ GameSessionResult RoomManager::submitAction(
 		return { false, "Illegal action." };
 
 	room.history.push_back(GameHistoryEntry{ std::move(snapshotBefore), seat });
+	++room.stateGeneration;
+	room.botJobInFlight = false;
 
 	GameSessionResult res;
 	res.success = true;
@@ -336,6 +341,8 @@ GameSessionResult RoomManager::resign(uint32_t roomId, const std::string& userna
 
 	room.game->forfeit(seat, GameCore::EndReason::Resign);
 	room.status = Games::RoomStatus::Finished;
+	++room.stateGeneration;
+	room.botJobInFlight = false;
 
 	GameSessionResult res;
 	res.success = true;
@@ -378,6 +385,22 @@ GameSessionResult RoomManager::offerDraw(uint32_t roomId, const std::string& use
 	if (room.pendingRequest.has_value())
 		return { false, "There is already a pending request in this room." };
 
+	// Against AI: draw offers are declined immediately
+	if (room.opponentKind == Games::OpponentKind::Ai)
+	{
+		GameSessionResult res;
+		res.success = true;
+		res.participants = collectHumanParticipants(room);
+		res.requestState = Games::RequestStateMsg{
+			roomId,
+			Games::RequestKind::Draw,
+			Games::RequestStatus::Declined,
+			username
+		};
+
+		return res;
+	}
+
 	room.pendingRequest = PendingRoomRequest{ Games::RequestKind::Draw, seat, username };
 
 	GameSessionResult res;
@@ -412,6 +435,36 @@ GameSessionResult RoomManager::requestTakeback(uint32_t roomId, const std::strin
 
 	if (!hasHistoryForSeat(room, seat))
 		return { false, "No move available to take back." };
+
+	// Against AI: takebacks are always granted immediately (and invalidate any in-flight AI job)
+	if (room.opponentKind == Games::OpponentKind::Ai)
+	{
+		while (!room.history.empty())
+		{
+			auto entry = std::move(room.history.back());
+			room.history.pop_back();
+			if (entry.actingSeat == seat)
+			{
+				room.game = std::move(entry.snapshot);
+				break;
+			}
+		}
+		++room.stateGeneration;
+		room.botJobInFlight = false;
+
+		GameSessionResult res;
+		res.success = true;
+		res.participants = collectHumanParticipants(room);
+		res.requestState = Games::RequestStateMsg{
+			roomId,
+			Games::RequestKind::Takeback,
+			Games::RequestStatus::Accepted,
+			username
+		};
+		res.views = buildAllParticipantViews(room);
+
+		return res;
+	}
 
 	room.pendingRequest = PendingRoomRequest{ Games::RequestKind::Takeback, seat, username };
 
@@ -500,8 +553,85 @@ GameSessionResult RoomManager::respondToRequest(
 				break;
 			}
 		}
+		++room.stateGeneration;
+		room.botJobInFlight = false;
 		res.views = buildAllParticipantViews(room);
 	}
+
+	return res;
+}
+
+std::vector<BotJob> RoomManager::collectDueBotJobs()
+{
+	std::vector<BotJob> jobs;
+	for (auto& [id, room] : m_rooms)
+	{
+		if (room.status != Games::RoomStatus::Playing
+			|| room.opponentKind != Games::OpponentKind::Ai
+			|| !room.game
+			|| room.game->result().has_value()
+			|| room.botJobInFlight)
+		{
+			continue;
+		}
+
+		const int curSeat = room.game->currentSeat();
+		if (curSeat < 0 || curSeat >= static_cast<int>(room.seats.size()))
+			continue;
+
+		if (room.seats[curSeat] != kAiSeatLabel)
+			continue;
+
+		room.botJobInFlight = true;
+		jobs.push_back(BotJob{
+			room.roomId,
+			room.stateGeneration,
+			room.game->modeId(),
+			room.aiDifficulty,
+			curSeat,
+			room.game->clone()
+		});
+	}
+
+	return jobs;
+}
+
+GameSessionResult RoomManager::applyBotAction(const BotResult& result)
+{
+	const auto it = m_rooms.find(result.roomId);
+	if (it == m_rooms.end())
+		return { false, "Room no longer exists." };
+
+	LobbyRoom& room = it->second;
+	if (room.status != Games::RoomStatus::Playing || !room.game)
+		return { false, "Room is not playing." };
+
+	// Discard stale AI result (e.g. after a takeback or resign while the AI was thinking)
+	if (result.generation != room.stateGeneration)
+		return { false, "Stale bot result." };
+
+	room.botJobInFlight = false;
+
+	auto snapshotBefore = room.game->clone();
+	GameCore::BinaryReader reader(result.actionData);
+	if (!room.game->applyAction(result.aiSeat, reader))
+		return { false, "AI produced an illegal action." };
+
+	room.history.push_back(GameHistoryEntry{ std::move(snapshotBefore), result.aiSeat });
+	++room.stateGeneration;
+
+	GameSessionResult res;
+	res.success = true;
+	res.participants = collectHumanParticipants(room);
+
+	if (const auto gameResult = room.game->result(); gameResult.has_value())
+	{
+		room.status = Games::RoomStatus::Finished;
+		res.gameOver = buildGameOver(result.roomId, *gameResult);
+		res.updatedSummary = room.toSummary();
+	}
+
+	res.views = buildAllParticipantViews(room);
 
 	return res;
 }
@@ -613,6 +743,8 @@ void RoomManager::startGameInRoom(LobbyRoom& room)
 	room.game = GameCore::GameCatalog::instance().createGame(modeId);
 	room.history.clear();
 	room.pendingRequest.reset();
+	++room.stateGeneration;
+	room.botJobInFlight = false;
 	room.status = Games::RoomStatus::Playing;
 }
 

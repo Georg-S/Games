@@ -25,6 +25,7 @@ void GameServer::start()
 	if (m_running.exchange(true))
 		return;
 
+	m_botWorker.start();
 	m_tcpServer.start();
 	m_loopThread = std::thread(&GameServer::loop, this);
 }
@@ -37,6 +38,7 @@ void GameServer::stop()
 	if (m_loopThread.joinable())
 		m_loopThread.join();
 
+	m_botWorker.stop();
 	m_tcpServer.stop();
 }
 
@@ -416,6 +418,8 @@ void GameServer::applyRoomActionResult(uint32_t clientId, uint32_t fallbackRoomI
 				Games::makeProtocolMessage(0, Games::MsgType::GameOver, *res.gameOver));
 		}
 	}
+
+	enqueueDueBotJobs();
 }
 
 void GameServer::handleSubmitAction(uint32_t clientId, net::DataBuffer& body)
@@ -547,6 +551,14 @@ void GameServer::applyGameSessionResult(
 			Games::MsgType::RoomUpdated,
 			*res.updatedSummary));
 	}
+
+	enqueueDueBotJobs();
+}
+
+void GameServer::enqueueDueBotJobs()
+{
+	for (auto& job : m_roomManager.collectDueBotJobs())
+		m_botWorker.enqueue(std::move(job));
 }
 
 void GameServer::sendToUser(const std::string& normalizedUserKey, std::shared_ptr<net::Message> msg)
@@ -571,5 +583,10 @@ void GameServer::broadcastToAuthenticated(std::shared_ptr<net::Message> msg)
 
 void GameServer::tick(std::chrono::steady_clock::time_point /*now*/)
 {
-	// Periodic timers (clocks, reconnect timeouts, AI results) are wired in later steps.
+	for (const auto& botResult : m_botWorker.pollResults())
+	{
+		const GameSessionResult res = m_roomManager.applyBotAction(botResult);
+		if (res.success)
+			applyGameSessionResult(0, botResult.roomId, res, false);
+	}
 }

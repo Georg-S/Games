@@ -146,6 +146,7 @@ namespace Games
 			writeBool(buf, entry.supportsAi);
 			writeBool(buf, entry.supportsClock);
 			buf.addDataToBuffer(entry.seatLabels);
+			buf.addDataToBuffer(entry.aiDifficultyLabels);
 		}
 	}
 
@@ -369,6 +370,7 @@ namespace Games
 				if (!readBool(buf, entry.supportsAi) || !readBool(buf, entry.supportsClock))
 					return false;
 				buf.getDataFromBuffer(&entry.seatLabels);
+				buf.getDataFromBuffer(&entry.aiDifficultyLabels);
 				out.entries.push_back(std::move(entry));
 			}
 

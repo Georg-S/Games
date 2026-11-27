@@ -12,6 +12,7 @@
 
 #include "Accounts/AccountService.hpp"
 #include "Accounts/UserRepository.hpp"
+#include "Bots/BotWorker.hpp"
 #include "Lobby/RoomManager.hpp"
 #include "Protocol.hpp"
 #include "TCPServer.hpp"
@@ -54,6 +55,7 @@ private:
 	void applyGameSessionResult(uint32_t clientId, uint32_t roomId, const GameSessionResult& res, bool isAction);
 	void sendToUser(const std::string& normalizedUserKey, std::shared_ptr<net::Message> msg);
 	void broadcastToAuthenticated(std::shared_ptr<net::Message> msg);
+	void enqueueDueBotJobs();
 	void tick(std::chrono::steady_clock::time_point now);
 
 	static constexpr auto kTickInterval = std::chrono::milliseconds(50);
@@ -64,6 +66,7 @@ private:
 	FileUserRepository m_userRepository;
 	AccountService m_accountService;
 	RoomManager m_roomManager;
+	BotWorker m_botWorker;
 	std::unordered_map<uint32_t, std::string> m_sessionToUser;
 	std::unordered_map<std::string, uint32_t> m_userToSession; // keyed by normalized lowercase username
 	std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> m_authCooldownUntil;
