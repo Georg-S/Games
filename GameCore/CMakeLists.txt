@@ -11,6 +11,14 @@ set(GAMECORE_HEADERS
 	"include/GameCore/ConnectFour/GameLogic.hpp"
 	"include/GameCore/ConnectFour/NegaMaxAi.hpp"
 	"include/GameCore/ConnectFour/ConnectFourGame.hpp"
+	"include/GameCore/Chess/Board.hpp"
+	"include/GameCore/Chess/ChessAi.hpp"
+	"include/GameCore/Chess/ChessGame.hpp"
+	"include/GameCore/Chess/GameLogic.hpp"
+	"include/GameCore/Chess/Utility.hpp"
+	"include/GameCore/Chess/Vec2D.hpp"
+	"include/GameCore/Chess/Pieces/Piece.hpp"
+	"include/GameCore/Chess/Pieces/Pieces.hpp"
 )
 
 set(GAMECORE_SOURCES
@@ -23,6 +31,23 @@ set(GAMECORE_SOURCES
 	"src/ConnectFour/GameLogic.cpp"
 	"src/ConnectFour/NegaMaxAi.cpp"
 	"src/ConnectFour/ConnectFourGame.cpp"
+	"src/Chess/Board.cpp"
+	"src/Chess/ChessAi.cpp"
+	"src/Chess/ChessGame.cpp"
+	"src/Chess/GameLogic.cpp"
+	"src/Chess/Pieces.cpp"
+	"src/Chess/Utility.cpp"
+	"src/Chess/Ai/BitBoard.h"
+	"src/Chess/Ai/BitBoard.cpp"
+	"src/Chess/Ai/ChessEngine.h"
+	"src/Chess/Ai/ChessEngine.cpp"
+	"src/Chess/Ai/MoveGenerator.h"
+	"src/Chess/Ai/MoveGenerator.cpp"
+	"src/Chess/Ai/NegamaxAI.h"
+	"src/Chess/Ai/NegamaxAI.cpp"
+	"src/Chess/Ai/Utility.h"
+	"src/Chess/Ai/Utility.cpp"
+	"src/Chess/Ai/ValueTables.h"
 )
 
 add_library(GameCore STATIC ${GAMECORE_SOURCES} ${GAMECORE_HEADERS})
@@ -37,6 +62,7 @@ if(GAMES_BUILD_TESTS)
 		"tests/BinaryIOTests.cpp"
 		"tests/TicTacToeTests.cpp"
 		"tests/ConnectFourTests.cpp"
+		"tests/ChessTests.cpp"
 		"tests/CatalogTests.cpp"
 	)
 	target_link_libraries(GameCoreTest PRIVATE GameCore doctest::doctest)

@@ -18,6 +18,18 @@ namespace GameCore
 	}
 
 	template <typename T>
+	void clearBit(T& num, int index)
+	{
+		num &= ~(T(1) << index);
+	}
+
+	template <typename T>
+	T lowestBit(T num)
+	{
+		return num & (T(0) - num);
+	}
+
+	template <typename T>
 	void resetLowestBit(T& num)
 	{
 		num &= (num - 1);

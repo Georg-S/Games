@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "GameCore/Chess/ChessAi.hpp"
+#include "GameCore/Chess/ChessGame.hpp"
 #include "GameCore/ConnectFour/ConnectFourGame.hpp"
 #include "GameCore/TicTacToe/TicTacToeGame.hpp"
 
@@ -29,6 +31,50 @@ namespace GameCore
 			true,
 			false,
 			{ "Yellow", "Red" }
+		});
+
+		m_modes.push_back(GameModeInfo{
+			kChessNormalMode,
+			"Chess",
+			"Normal",
+			"Standard chess rules.",
+			2,
+			true,
+			true,
+			{ "White", "Black" }
+		});
+
+		m_modes.push_back(GameModeInfo{
+			kChessSwapMode,
+			"Chess",
+			"Swap",
+			"Standard chess rules, plus you may swap any two of your own pieces as a move.",
+			2,
+			false,
+			true,
+			{ "White", "Black" }
+		});
+
+		m_modes.push_back(GameModeInfo{
+			kChessTrapMode,
+			"Chess",
+			"Trap",
+			"Each player secretly places 3 bombs on their own pieces before play. Capturing a bombed piece destroys both pieces; losing your king loses the game.",
+			2,
+			false,
+			true,
+			{ "White", "Black" }
+		});
+
+		m_modes.push_back(GameModeInfo{
+			kChessFogOfWarMode,
+			"Chess",
+			"Fog of War",
+			"You can only see squares within a 1-square radius of your pieces. Capture the enemy king to win.",
+			2,
+			false,
+			true,
+			{ "White", "Black" }
 		});
 	}
 
@@ -61,6 +107,14 @@ namespace GameCore
 			return std::make_unique<TicTacToeGame>();
 		if (id == kConnectFourClassicMode)
 			return std::make_unique<ConnectFourGame>();
+		if (id == kChessNormalMode)
+			return std::make_unique<ChessGame>(ChessMode::Normal);
+		if (id == kChessSwapMode)
+			return std::make_unique<ChessGame>(ChessMode::Swap);
+		if (id == kChessTrapMode)
+			return std::make_unique<ChessGame>(ChessMode::Trap);
+		if (id == kChessFogOfWarMode)
+			return std::make_unique<ChessGame>(ChessMode::FogOfWar);
 
 		return nullptr;
 	}
@@ -74,6 +128,12 @@ namespace GameCore
 			const int depth = (difficulty > 0) ? std::clamp(difficulty, 1, 8) : 5;
 
 			return std::make_unique<ConnectFourAi>(depth);
+		}
+		if (id == kChessNormalMode)
+		{
+			const int depth = (difficulty > 0) ? std::clamp(difficulty, 1, 5) : 3;
+
+			return std::make_unique<ChessAi>(depth);
 		}
 
 		return nullptr;

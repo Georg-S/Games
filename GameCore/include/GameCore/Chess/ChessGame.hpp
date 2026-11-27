@@ -1,0 +1,149 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "GameCore/Chess/Board.hpp"
+#include "GameCore/Chess/GameLogic.hpp"
+#include "GameCore/IGame.hpp"
+
+namespace GameCore
+{
+	/// Playable Chess variants.
+	enum class ChessMode : uint16_t
+	{
+		Normal = 0,
+		Swap = 1,
+		Trap = 2,
+		FogOfWar = 3
+	};
+
+	inline constexpr GameModeId kChessNormalMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Normal) };
+	inline constexpr GameModeId kChessSwapMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Swap) };
+	inline constexpr GameModeId kChessTrapMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Trap) };
+	inline constexpr GameModeId kChessFogOfWarMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::FogOfWar) };
+
+	/// Discriminator for ChessAction payloads.
+	enum class ChessActionKind : uint8_t
+	{
+		Move = 0,
+		Swap = 1,
+		PlaceBomb = 2,
+		RemoveBomb = 3,
+		ConfirmSetup = 4
+	};
+
+	/// Current phase of a Chess game (Setup is used by Trap Chess for bomb placement).
+	enum class ChessPhase : uint8_t
+	{
+		Setup = 0,
+		Playing = 1
+	};
+
+	/// Client-to-server action payload for all Chess modes.
+	struct ChessAction
+	{
+		ChessActionKind kind = ChessActionKind::Move;
+		uint8_t fromX = 0;
+		uint8_t fromY = 0;
+		uint8_t toX = 0;
+		uint8_t toY = 0;
+		char promotionPiece = '\0'; // '\0' if not a promotion, else 'q', 'r', 'b', 'n'
+
+		static ChessAction makeMove(int fx, int fy, int tx, int ty, char promo = '\0');
+		static ChessAction makeSwap(int fx, int fy, int tx, int ty, char promo = '\0');
+		static ChessAction placeBomb(int x, int y);
+		static ChessAction removeBomb(int x, int y);
+		static ChessAction confirmSetup();
+
+		void write(BinaryWriter& out) const;
+		static bool read(BinaryReader& in, ChessAction& out);
+	};
+
+	/// Server-to-client state snapshot for rendering Chess (filtered for Fog of War / Trap perspectives).
+	struct ChessView
+	{
+		ChessMode mode = ChessMode::Normal;
+		ChessPhase phase = ChessPhase::Playing;
+		int8_t currentSeat = 0;
+		std::array<char, 64> pieces = {};       // index = y * 8 + x; '\0' = empty or hidden
+		std::array<uint8_t, 64> visible = {};   // index = y * 8 + x; 1 = visible, 0 = fogged
+		std::vector<chess::Position> bombs;
+		std::array<uint8_t, 2> setupReady = {};
+		uint8_t maxBombs = 0;
+		int8_t lastMoveFromX = -1;
+		int8_t lastMoveFromY = -1;
+		int8_t lastMoveToX = -1;
+		int8_t lastMoveToY = -1;
+		int8_t lastExplosionX = -1;
+		int8_t lastExplosionY = -1;
+		int8_t inCheckSeat = -1;
+		std::optional<GameResult> result;
+
+		void write(BinaryWriter& out) const;
+		static bool read(BinaryReader& in, ChessView& out);
+	};
+
+	/// IGame implementation for Normal, Swap, Trap, and Fog of War Chess (seat 0 = White, seat 1 = Black).
+	class ChessGame : public IGame
+	{
+	public:
+		static constexpr int kMaxBombsPerPlayer = 3;
+
+		explicit ChessGame(ChessMode mode, const std::string& initialFen = chess::kDefaultStartFen);
+
+		GameModeId modeId() const override;
+		std::unique_ptr<IGame> clone() const override;
+		int seatCount() const override { return 2; }
+		int currentSeat() const override;
+		bool applyAction(int seat, BinaryReader& action) override;
+		void writeView(Perspective who, BinaryWriter& out) const override;
+		std::optional<GameResult> result() const override { return m_result; }
+		void forfeit(int seat, EndReason reason = EndReason::Resign) override;
+		void agreeDraw() override;
+
+		ChessMode mode() const { return m_mode; }
+		ChessPhase phase() const { return m_phase; }
+		const chess::Board& board() const { return m_board; }
+		std::string fenString() const;
+		std::vector<chess::Position> legalDestinations(const chess::Position& from) const;
+
+		static chess::PieceColor seatToColor(int seat);
+		static int colorToSeat(chess::PieceColor color);
+		static std::vector<chess::Position> legalDestinations(
+			ChessMode mode,
+			const chess::Board& board,
+			chess::PieceColor player,
+			const chess::Position& from);
+
+	private:
+		using BombGrid = std::array<std::array<bool, chess::kBoardHeight>, chess::kBoardWidth>;
+
+		bool applySetupAction(int seat, const ChessAction& act);
+		bool applyPlayAction(int seat, const ChessAction& act);
+		bool isMoveLegalForMode(const chess::Move& move, chess::PieceColor color) const;
+		bool isSwapLegal(const chess::Move& move, chess::PieceColor color) const;
+		bool hasAnyLegalMove(chess::PieceColor color) const;
+		void evaluateGameEnd();
+
+		static int countBombs(const BombGrid& grid);
+		static void collectBombs(const BombGrid& grid, std::vector<chess::Position>& out);
+		static std::array<uint8_t, 64> computeFogVisibility(const chess::Board& board, chess::PieceColor color);
+		static bool isValidPromotionChar(char c);
+		static char normalizePromotionChar(char c, chess::PieceColor color);
+
+		ChessMode m_mode = ChessMode::Normal;
+		ChessPhase m_phase = ChessPhase::Playing;
+		chess::Board m_board;
+		int m_currentSeat = 0;
+		std::array<BombGrid, 2> m_bombs = {};
+		std::array<bool, 2> m_setupReady = {};
+		std::optional<chess::Move> m_lastMove;
+		std::optional<chess::Position> m_lastExplosion;
+		std::optional<GameResult> m_result;
+	};
+} // namespace GameCore
