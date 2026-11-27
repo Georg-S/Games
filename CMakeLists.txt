@@ -31,10 +31,14 @@ if(NOT DEFINED OPENSSL_ROOT_DIR)
 endif()
 
 add_subdirectory(Networking EXCLUDE_FROM_ALL)
-if(GAMES_BUILD_TESTS AND TARGET NetworkingTest)
-    set_target_properties(NetworkingTest PROPERTIES EXCLUDE_FROM_ALL FALSE)
+if(GAMES_BUILD_TESTS)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/Networking/third_party/doctest/doctest.cmake")
+    if(TARGET NetworkingTest)
+        set_target_properties(NetworkingTest PROPERTIES EXCLUDE_FROM_ALL FALSE)
+    endif()
 endif()
 
+add_subdirectory(GameCore)
 add_subdirectory(common)
 
 if(GAMES_BUILD_CLIENT)
