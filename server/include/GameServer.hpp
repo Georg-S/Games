@@ -3,21 +3,27 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 
+#include "Accounts/AccountService.hpp"
+#include "Accounts/UserRepository.hpp"
 #include "Protocol.hpp"
 #include "TCPServer.hpp"
 
-/// Top-level server controller that owns TCPServer, drains incoming client messages,
-/// dispatches them by MsgType, and runs a periodic tick for timers and background jobs.
+/// Top-level server controller that owns TCPServer, account/session state,
+/// message dispatch, and a periodic tick for timers and background jobs.
 class GameServer
 {
 public:
 	GameServer(
 		std::string bindAddress,
 		uint16_t port,
+		std::filesystem::path dataDir,
 		std::optional<net::TLSServerConfig> tlsConfig = std::nullopt);
 	~GameServer();
 
@@ -31,13 +37,21 @@ public:
 private:
 	void loop();
 	void dispatchMessage(const net::ServerMessage& msg);
+	void handleConnectionClosed(uint32_t clientId);
 	void handleAuthentication(uint32_t clientId, net::DataBuffer& body);
+	void handleChangePassword(uint32_t clientId, net::DataBuffer& body);
 	void tick(std::chrono::steady_clock::time_point now);
 
 	static constexpr auto kTickInterval = std::chrono::milliseconds(50);
 	static constexpr auto kPollSleep = std::chrono::milliseconds(5);
+	static constexpr auto kFailedAuthCooldown = std::chrono::seconds(1);
 
 	net::TCPServer m_tcpServer;
+	FileUserRepository m_userRepository;
+	AccountService m_accountService;
+	std::unordered_map<uint32_t, std::string> m_sessionToUser;
+	std::unordered_map<std::string, uint32_t> m_userToSession; // keyed by normalized lowercase username
+	std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> m_authCooldownUntil;
 	std::atomic<bool> m_running{ false };
 	std::thread m_loopThread;
 };

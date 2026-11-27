@@ -43,14 +43,16 @@ int main()
 
 	try
 	{
-		const std::filesystem::path configDir = getExecutableDirectory() / "config";
+		const std::filesystem::path exeDir = getExecutableDirectory();
+		const std::filesystem::path configDir = exeDir / "config";
+		const std::filesystem::path dataDir = exeDir / "data";
 		const ServerConfig serverConfig = loadServerConfig(configDir / "server.ini");
 		const net::TLSServerConfig tlsConfig{
 			configDir / "server.crt",
 			configDir / "server.key"
 		};
 
-		GameServer server(serverConfig.bindAddress, serverConfig.port, tlsConfig);
+		GameServer server(serverConfig.bindAddress, serverConfig.port, dataDir, tlsConfig);
 		server.start();
 		std::cout << "Listening with TLS on "
 			<< serverConfig.bindAddress << ":" << serverConfig.port

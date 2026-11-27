@@ -68,6 +68,14 @@ void NetworkClient::sendAuthRequest(const Games::AuthRequestMsg& msg)
 	sendRaw(std::make_shared<net::Message>(net::SERVER, net::AUTHENTICATION, buf));
 }
 
+void NetworkClient::changePassword(const std::string& currentPassword, const std::string& newPassword)
+{
+	sendRaw(Games::makeProtocolMessage(
+		net::SERVER,
+		Games::MsgType::ChangePassword,
+		Games::ChangePasswordMsg{ currentPassword, newPassword }));
+}
+
 void NetworkClient::requestCatalog()
 {
 	sendRaw(Games::makeEmptyProtocolMessage(net::SERVER, Games::MsgType::GetCatalog));
@@ -196,6 +204,13 @@ void NetworkClient::dispatchMessage(const net::Message& msg)
 		Games::KickedMsg payload;
 		if (Games::deserialize(buf, payload))
 			emit kicked(payload);
+		break;
+	}
+	case Games::MsgType::ChangePasswordResult:
+	{
+		Games::ChangePasswordResultMsg payload;
+		if (Games::deserialize(buf, payload))
+			emit changePasswordResultReceived(payload);
 		break;
 	}
 	case Games::MsgType::Catalog:

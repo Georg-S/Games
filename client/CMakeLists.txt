@@ -12,6 +12,8 @@ set(CMAKE_AUTORCC ON)
 
 set (HEADERS	"include/mainwindow.ui"
 				"include/settingsdialog.ui"
+				"include/ChangePasswordDialog.hpp"
+				"include/LoginDialog.hpp"
 				"include/MainWindow.hpp"
 				"include/NetworkClient.hpp"
 				"include/SettingsDialog.hpp"
@@ -22,6 +24,8 @@ set(QT_FILES "include/mainwindow.ui"
 			 "resources/resources.qrc")
 
 set(SOURCES "src/main.cpp"
+			"src/ChangePasswordDialog.cpp"
+			"src/LoginDialog.cpp"
 			"src/MainWindow.cpp"
 			"src/NetworkClient.cpp"
 			"src/SettingsDialog.cpp"

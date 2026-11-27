@@ -48,6 +48,21 @@ TEST_CASE("Auth messages round-trip cleanly")
 		REQUIRE(roundTrip(in, out));
 		CHECK(out.reason == in.reason);
 	}
+
+	SUBCASE("ChangePasswordMsg and ChangePasswordResultMsg")
+	{
+		const ChangePasswordMsg reqIn{ "oldpass", "newpass123" };
+		ChangePasswordMsg reqOut;
+		REQUIRE(roundTrip(reqIn, reqOut));
+		CHECK(reqOut.currentPassword == reqIn.currentPassword);
+		CHECK(reqOut.newPassword == reqIn.newPassword);
+
+		const ChangePasswordResultMsg resIn{ true, "" };
+		ChangePasswordResultMsg resOut;
+		REQUIRE(roundTrip(resIn, resOut));
+		CHECK(resOut.success);
+		CHECK(resOut.errorMessage.empty());
+	}
 }
 
 TEST_CASE("Lobby messages round-trip cleanly")

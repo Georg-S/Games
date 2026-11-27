@@ -114,6 +114,18 @@ namespace Games
 		buf.addDataToBuffer(msg.reason);
 	}
 
+	void serialize(const ChangePasswordMsg& msg, net::DataBuffer& buf)
+	{
+		buf.addDataToBuffer(msg.currentPassword);
+		buf.addDataToBuffer(msg.newPassword);
+	}
+
+	void serialize(const ChangePasswordResultMsg& msg, net::DataBuffer& buf)
+	{
+		writeBool(buf, msg.success);
+		buf.addDataToBuffer(msg.errorMessage);
+	}
+
 	void serialize(const CatalogMsg& msg, net::DataBuffer& buf)
 	{
 		const uint32_t count = static_cast<uint32_t>(msg.entries.size());
@@ -301,6 +313,29 @@ namespace Games
 		return safeRead([&]()
 		{
 			buf.getDataFromBuffer(&out.reason);
+
+			return true;
+		});
+	}
+
+	bool deserialize(net::DataBuffer& buf, ChangePasswordMsg& out)
+	{
+		return safeRead([&]()
+		{
+			buf.getDataFromBuffer(&out.currentPassword);
+			buf.getDataFromBuffer(&out.newPassword);
+
+			return true;
+		});
+	}
+
+	bool deserialize(net::DataBuffer& buf, ChangePasswordResultMsg& out)
+	{
+		return safeRead([&]()
+		{
+			if (!readBool(buf, out.success))
+				return false;
+			buf.getDataFromBuffer(&out.errorMessage);
 
 			return true;
 		});
@@ -613,6 +648,7 @@ namespace Games
 	{
 		server.setMaxMessageBodySize(kDefaultMaxBodySize);
 		server.setMaxMessageBodySize(net::AUTHENTICATION, kAuthMaxBodySize);
+		server.setMaxMessageBodySize(MsgType::ChangePassword, kAuthMaxBodySize);
 		server.setMaxMessageBodySize(MsgType::SubmitAction, kDefaultMaxBodySize);
 		server.setMaxMessageBodySize(MsgType::GetCatalog, 0);
 		server.setMaxMessageBodySize(MsgType::ListRooms, 0);

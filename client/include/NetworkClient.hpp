@@ -27,6 +27,7 @@ public:
 
 	// --- Client -> Server senders ---
 	void sendAuthRequest(const Games::AuthRequestMsg& msg);
+	void changePassword(const std::string& currentPassword, const std::string& newPassword);
 	void requestCatalog();
 	void requestRoomList();
 	void createRoom(const Games::CreateRoomMsg& msg);
@@ -50,6 +51,7 @@ signals:
 
 	void authResultReceived(const Games::AuthResultMsg& msg);
 	void kicked(const Games::KickedMsg& msg);
+	void changePasswordResultReceived(const Games::ChangePasswordResultMsg& msg);
 	void catalogReceived(const Games::CatalogMsg& msg);
 	void roomListReceived(const Games::RoomListMsg& msg);
 	void roomUpdated(const Games::RoomSummary& summary);

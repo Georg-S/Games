@@ -27,9 +27,11 @@ namespace Games
 	/// Note: AuthRequest is sent with net::AUTHENTICATION so TCPServer's auth gate accepts it before login.
 	enum class MsgType : uint32_t
 	{
-		// Auth (Server -> Client)
+		// Auth
 		AuthResult = net::SYSTEM_MESSAGES_END,
 		Kicked,
+		ChangePassword,
+		ChangePasswordResult,
 
 		// Lobby
 		GetCatalog,
@@ -131,6 +133,20 @@ namespace Games
 	struct KickedMsg
 	{
 		std::string reason;
+	};
+
+	/// Client -> Server request to change the authenticated user's password.
+	struct ChangePasswordMsg
+	{
+		std::string currentPassword;
+		std::string newPassword;
+	};
+
+	/// Server -> Client response to ChangePasswordMsg.
+	struct ChangePasswordResultMsg
+	{
+		bool success = false;
+		std::string errorMessage;
 	};
 
 	/// Single game mode entry sent by the server to populate the client's Create Game dialog.
@@ -316,6 +332,8 @@ namespace Games
 	void serialize(const AuthRequestMsg& msg, net::DataBuffer& buf);
 	void serialize(const AuthResultMsg& msg, net::DataBuffer& buf);
 	void serialize(const KickedMsg& msg, net::DataBuffer& buf);
+	void serialize(const ChangePasswordMsg& msg, net::DataBuffer& buf);
+	void serialize(const ChangePasswordResultMsg& msg, net::DataBuffer& buf);
 	void serialize(const CatalogMsg& msg, net::DataBuffer& buf);
 	void serialize(const RoomSummary& summary, net::DataBuffer& buf);
 	void serialize(const RoomListMsg& msg, net::DataBuffer& buf);
@@ -340,6 +358,8 @@ namespace Games
 	bool deserialize(net::DataBuffer& buf, AuthRequestMsg& out);
 	bool deserialize(net::DataBuffer& buf, AuthResultMsg& out);
 	bool deserialize(net::DataBuffer& buf, KickedMsg& out);
+	bool deserialize(net::DataBuffer& buf, ChangePasswordMsg& out);
+	bool deserialize(net::DataBuffer& buf, ChangePasswordResultMsg& out);
 	bool deserialize(net::DataBuffer& buf, CatalogMsg& out);
 	bool deserialize(net::DataBuffer& buf, RoomSummary& out);
 	bool deserialize(net::DataBuffer& buf, RoomListMsg& out);
