@@ -120,7 +120,7 @@ uint64_t ceg::set_all_bits_in_direction_until_occupied(int index, int dir_x, int
 
 bool ceg::in_board_bounds(int index)
 {
-	return index >= 0 && index < 8; ;
+	return index >= 0 && index < 8;
 }
 
 static uint64_t create_number(const std::vector<int>& bit_indices, const std::vector<int>& values) 
@@ -173,5 +173,6 @@ std::vector<int> ceg::get_bit_indices(uint64_t num)
 		result.push_back(ceg::get_bit_index_lsb(num));
 		ceg::reset_lsb(num);
 	}
+
 	return result;
 }
