@@ -94,6 +94,11 @@ namespace Games
 
 	// --- Serialization ---
 
+	bool TimeControl::operator==(const TimeControl& other) const
+	{
+		return initialSeconds == other.initialSeconds && incrementSeconds == other.incrementSeconds;
+	}
+
 	void serialize(const AuthRequestMsg& msg, net::DataBuffer& buf)
 	{
 		buf.addDataToBuffer(msg.protocolVersion);

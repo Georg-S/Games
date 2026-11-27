@@ -4,6 +4,16 @@
 
 namespace GameCore::chess
 {
+	bool Move::operator==(const Move& other) const
+	{
+		return from == other.from && to == other.to;
+	}
+
+	bool Move::operator!=(const Move& other) const
+	{
+		return !(*this == other);
+	}
+
 	std::string toChessPositionString(const Position& pos)
 	{
 		const int rank = 8 - pos.y;

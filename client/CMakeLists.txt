@@ -10,7 +10,8 @@ qt_standard_project_setup()
 
 set(CMAKE_AUTORCC ON)
 
-set (HEADERS	"include/mainwindow.ui"
+set (HEADERS	"include/gamewindow.ui"
+				"include/mainwindow.ui"
 				"include/settingsdialog.ui"
 				"include/ChangePasswordDialog.hpp"
 				"include/CreateRoomDialog.hpp"
@@ -19,9 +20,15 @@ set (HEADERS	"include/mainwindow.ui"
 				"include/MainWindow.hpp"
 				"include/NetworkClient.hpp"
 				"include/SettingsDialog.hpp"
-				"include/Theme.hpp")
+				"include/Theme.hpp"
+				"include/game/GameWindow.hpp"
+				"include/games/ConnectFourView.hpp"
+				"include/games/GameView.hpp"
+				"include/games/GameViewFactory.hpp"
+				"include/games/TicTacToeView.hpp")
 
-set(QT_FILES "include/mainwindow.ui"
+set(QT_FILES "include/gamewindow.ui"
+			 "include/mainwindow.ui"
 			 "include/settingsdialog.ui"
 			 "resources/resources.qrc")
 
@@ -34,6 +41,11 @@ set(SOURCES "src/main.cpp"
 			"src/NetworkClient.cpp"
 			"src/SettingsDialog.cpp"
 			"src/Theme.cpp"
+			"src/game/GameWindow.cpp"
+			"src/games/ConnectFourView.cpp"
+			"src/games/GameView.cpp"
+			"src/games/GameViewFactory.cpp"
+			"src/games/TicTacToeView.cpp"
 			"resources/resources.qrc")
 			
 source_group("\\Header Files" FILES ${HEADERS})
@@ -44,7 +56,7 @@ source_group("Other" REGULAR_EXPRESSION "\\.h$|\\.cpp$|\\.stamp$|\\.rule$")
 
 qt_add_executable(GamesClient ${SOURCES} ${HEADERS} ${QT_FILES})
 target_include_directories(GamesClient PUBLIC include)
-target_link_libraries(GamesClient PRIVATE Qt6::Widgets GamesCommon)
+target_link_libraries(GamesClient PRIVATE Qt6::Widgets GamesCommon GameCore)
 
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT GamesClient)
 

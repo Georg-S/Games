@@ -19,11 +19,8 @@ namespace GameCore
 	{
 		uint8_t cell = 0; // 0..8 (row * 3 + col)
 
-		void write(BinaryWriter& out) const { out.write(cell); }
-		static bool read(BinaryReader& in, TicTacToeAction& out)
-		{
-			return in.read(out.cell) && in.atEnd();
-		}
+		void write(BinaryWriter& out) const;
+		static bool read(BinaryReader& in, TicTacToeAction& out);
 	};
 
 	/// Server-to-client state snapshot for rendering Tic-Tac-Toe.
@@ -44,17 +41,17 @@ namespace GameCore
 	public:
 		TicTacToeGame() = default;
 
-		GameModeId modeId() const override { return kTicTacToeClassicMode; }
+		GameModeId modeId() const override;
 		std::unique_ptr<IGame> clone() const override;
-		int seatCount() const override { return 2; }
+		int seatCount() const override;
 		int currentSeat() const override;
 		bool applyAction(int seat, BinaryReader& action) override;
 		void writeView(Perspective who, BinaryWriter& out) const override;
-		std::optional<GameResult> result() const override { return m_result; }
+		std::optional<GameResult> result() const override;
 		void forfeit(int seat, EndReason reason = EndReason::Resign) override;
 		void agreeDraw() override;
 
-		const ttt::Board& board() const { return m_board; }
+		const ttt::Board& board() const;
 		static ttt::PlayerColor seatToColor(int seat);
 
 	private:

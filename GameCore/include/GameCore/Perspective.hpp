@@ -9,12 +9,12 @@ namespace GameCore
 	{
 		std::optional<int> seatIndex; // nullopt = omniscient spectator ("see all")
 
-		static Perspective seat(int s) { return Perspective{ s }; }
-		static Perspective omniscient() { return Perspective{ std::nullopt }; }
+		static Perspective seat(int s);
+		static Perspective omniscient();
 
-		bool isOmniscient() const { return !seatIndex.has_value(); }
+		bool isOmniscient() const;
 
-		bool operator==(const Perspective& other) const { return seatIndex == other.seatIndex; }
-		bool operator!=(const Perspective& other) const { return !(*this == other); }
+		bool operator==(const Perspective& other) const;
+		bool operator!=(const Perspective& other) const;
 	};
 } // namespace GameCore

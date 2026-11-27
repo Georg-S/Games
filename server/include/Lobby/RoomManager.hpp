@@ -2,14 +2,23 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "GameCore/IGame.hpp"
 #include "Protocol.hpp"
 
-/// Outcome of a room creation, join, spectate, or leave request.
+/// A single participant's targeted view payload (sent to one user).
+struct TargetedGameView
+{
+	std::string username;
+	Games::GameViewMsg view;
+};
+
+/// Outcome of a lobby room action (create, join, spectate, leave).
 struct RoomActionResult
 {
 	bool success = false;
@@ -17,9 +26,39 @@ struct RoomActionResult
 	std::optional<Games::RoomInfoMsg> roomInfo;
 	std::optional<Games::RoomSummary> updatedSummary;
 	std::optional<uint32_t> removedRoomId;
+	std::vector<TargetedGameView> initialViews;
+	std::optional<Games::GameOverMsg> gameOver;
+	std::vector<std::string> notifyUsers; // participants to notify with GameOver
 };
 
-/// Server-side room state tracked by the lobby (game engine instance is attached in Step 6).
+/// Outcome of an in-game action, resign, or draw/takeback request.
+struct GameSessionResult
+{
+	bool success = false;
+	std::string errorMessage;
+	std::vector<std::string> participants; // canonical/normalized usernames currently in the room
+	std::vector<TargetedGameView> views;
+	std::optional<Games::GameOverMsg> gameOver;
+	std::optional<Games::RequestStateMsg> requestState;
+	std::optional<Games::RoomSummary> updatedSummary;
+};
+
+/// Snapshot stored on the takeback stack before each accepted move.
+struct GameHistoryEntry
+{
+	std::unique_ptr<GameCore::IGame> snapshot;
+	int actingSeat = 0;
+};
+
+/// Active draw or takeback request awaiting the opponent's response.
+struct PendingRoomRequest
+{
+	Games::RequestKind kind = Games::RequestKind::Draw;
+	int requesterSeat = 0;
+	std::string requesterUsername;
+};
+
+/// Server-side room state including the authoritative IGame instance, takeback history, and spectators.
 struct LobbyRoom
 {
 	uint32_t roomId = 0;
@@ -29,15 +68,20 @@ struct LobbyRoom
 	std::vector<std::string> seats; // empty = open, "AI" = server bot, else canonical username
 	uint8_t maxSeats = 2;
 	std::set<std::string> spectators; // normalized lowercase usernames
+	std::map<std::string, GameCore::Perspective> spectatorPerspectives;
 	Games::RoomStatus status = Games::RoomStatus::Waiting;
 	Games::OpponentKind opponentKind = Games::OpponentKind::Human;
 	uint8_t aiDifficulty = 0;
 	Games::TimeControl timeControl;
 
+	std::unique_ptr<GameCore::IGame> game;
+	std::vector<GameHistoryEntry> history;
+	std::optional<PendingRoomRequest> pendingRequest;
+
 	Games::RoomSummary toSummary() const;
 };
 
-/// Manages active lobby rooms, membership, validation against GameCatalog, and per-user room limits.
+/// Manages active lobby rooms, membership, authoritative IGame sessions, takebacks, and draw/resign requests.
 class RoomManager
 {
 public:
@@ -54,8 +98,13 @@ public:
 	RoomActionResult spectateRoom(uint32_t roomId, const std::string& username);
 	RoomActionResult leaveRoom(uint32_t roomId, const std::string& username);
 
+	GameSessionResult submitAction(uint32_t roomId, const std::string& username, const std::vector<uint8_t>& actionData);
+	GameSessionResult resign(uint32_t roomId, const std::string& username);
+	GameSessionResult offerDraw(uint32_t roomId, const std::string& username);
+	GameSessionResult requestTakeback(uint32_t roomId, const std::string& username);
+	GameSessionResult respondToRequest(uint32_t roomId, const std::string& username, Games::RequestKind kind, bool accept);
+
 	/// Cleans up waiting rooms hosted by `username` and removes them from spectator lists on disconnect.
-	/// Returns summaries of updated rooms and IDs of removed rooms for lobby broadcast.
 	struct DisconnectCleanup
 	{
 		std::vector<Games::RoomSummary> updatedRooms;
@@ -63,13 +112,19 @@ public:
 	};
 	DisconnectCleanup handleUserDisconnected(const std::string& username);
 
-	size_t roomCount() const { return m_rooms.size(); }
+	size_t roomCount() const;
 
 private:
 	size_t countActiveRoomsForUser(const std::string& userKey) const;
 	bool isUserInRoom(const LobbyRoom& room, const std::string& userKey) const;
 	int findUserSeat(const LobbyRoom& room, const std::string& userKey) const;
 	bool hasAnyHumanParticipant(const LobbyRoom& room) const;
+	bool hasHistoryForSeat(const LobbyRoom& room, int seat) const;
+	void startGameInRoom(LobbyRoom& room);
+	std::vector<std::string> collectHumanParticipants(const LobbyRoom& room) const;
+	std::vector<TargetedGameView> buildAllParticipantViews(const LobbyRoom& room) const;
+	Games::GameViewMsg buildViewFor(const LobbyRoom& room, GameCore::Perspective perspective) const;
+	static Games::GameOverMsg buildGameOver(uint32_t roomId, const GameCore::GameResult& result);
 
 	size_t m_maxRoomsPerUser = kDefaultMaxRoomsPerUser;
 	uint32_t m_nextRoomId = 1;

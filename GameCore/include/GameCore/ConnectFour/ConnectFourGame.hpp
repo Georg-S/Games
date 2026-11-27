@@ -19,11 +19,8 @@ namespace GameCore
 	{
 		uint8_t column = 0; // 0..6
 
-		void write(BinaryWriter& out) const { out.write(column); }
-		static bool read(BinaryReader& in, ConnectFourAction& out)
-		{
-			return in.read(out.column) && in.atEnd();
-		}
+		void write(BinaryWriter& out) const;
+		static bool read(BinaryReader& in, ConnectFourAction& out);
 	};
 
 	/// Server-to-client state snapshot for rendering Connect Four.
@@ -47,17 +44,17 @@ namespace GameCore
 	public:
 		ConnectFourGame() = default;
 
-		GameModeId modeId() const override { return kConnectFourClassicMode; }
+		GameModeId modeId() const override;
 		std::unique_ptr<IGame> clone() const override;
-		int seatCount() const override { return 2; }
+		int seatCount() const override;
 		int currentSeat() const override;
 		bool applyAction(int seat, BinaryReader& action) override;
 		void writeView(Perspective who, BinaryWriter& out) const override;
-		std::optional<GameResult> result() const override { return m_result; }
+		std::optional<GameResult> result() const override;
 		void forfeit(int seat, EndReason reason = EndReason::Resign) override;
 		void agreeDraw() override;
 
-		const cn4::Board& board() const { return m_board; }
+		const cn4::Board& board() const;
 		static cn4::PlayerColor seatToColor(int seat);
 
 	private:

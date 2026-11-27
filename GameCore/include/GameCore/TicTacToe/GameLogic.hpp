@@ -13,17 +13,13 @@ namespace GameCore::ttt
 	struct Move
 	{
 		Move() = default;
-		Move(int x, int y) : x(x), y(y) {}
-		explicit Move(int rawMove)
-			: x(rawMove % 3)
-			, y(rawMove / 3)
-		{
-		}
+		Move(int x, int y);
+		explicit Move(int rawMove);
 
-		int raw() const { return y * 3 + x; }
+		int raw() const;
 
-		bool operator==(const Move& other) const { return x == other.x && y == other.y; }
-		bool operator!=(const Move& other) const { return !(*this == other); }
+		bool operator==(const Move& other) const;
+		bool operator!=(const Move& other) const;
 
 		int x = 0;
 		int y = 0;

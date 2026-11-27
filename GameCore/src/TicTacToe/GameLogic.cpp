@@ -2,6 +2,33 @@
 
 namespace GameCore::ttt
 {
+	Move::Move(int x, int y)
+		: x(x)
+		, y(y)
+	{
+	}
+
+	Move::Move(int rawMove)
+		: x(rawMove % 3)
+		, y(rawMove / 3)
+	{
+	}
+
+	int Move::raw() const
+	{
+		return y * 3 + x;
+	}
+
+	bool Move::operator==(const Move& other) const
+	{
+		return x == other.x && y == other.y;
+	}
+
+	bool Move::operator!=(const Move& other) const
+	{
+		return !(*this == other);
+	}
+
 	Board::Board(const std::string& str)
 	{
 		assert(str.size() == 9);

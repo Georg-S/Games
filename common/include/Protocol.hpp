@@ -106,10 +106,7 @@ namespace Games
 		uint32_t initialSeconds = 0;
 		uint32_t incrementSeconds = 0;
 
-		bool operator==(const TimeControl& other) const
-		{
-			return initialSeconds == other.initialSeconds && incrementSeconds == other.incrementSeconds;
-		}
+		bool operator==(const TimeControl& other) const;
 	};
 
 	/// Client -> Server login or registration payload (sent with net::AUTHENTICATION).

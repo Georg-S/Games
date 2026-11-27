@@ -2,6 +2,16 @@
 
 namespace GameCore
 {
+	void TicTacToeAction::write(BinaryWriter& out) const
+	{
+		out.write(cell);
+	}
+
+	bool TicTacToeAction::read(BinaryReader& in, TicTacToeAction& out)
+	{
+		return in.read(out.cell) && in.atEnd();
+	}
+
 	void TicTacToeView::write(BinaryWriter& out) const
 	{
 		out.writeBytes(cells.data(), cells.size());
@@ -18,9 +28,29 @@ namespace GameCore
 			&& readOptionalResult(in, out.result);
 	}
 
+	GameModeId TicTacToeGame::modeId() const
+	{
+		return kTicTacToeClassicMode;
+	}
+
 	std::unique_ptr<IGame> TicTacToeGame::clone() const
 	{
 		return std::make_unique<TicTacToeGame>(*this);
+	}
+
+	int TicTacToeGame::seatCount() const
+	{
+		return 2;
+	}
+
+	std::optional<GameResult> TicTacToeGame::result() const
+	{
+		return m_result;
+	}
+
+	const ttt::Board& TicTacToeGame::board() const
+	{
+		return m_board;
 	}
 
 	int TicTacToeGame::currentSeat() const

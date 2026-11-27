@@ -23,27 +23,13 @@ namespace GameCore
 		std::optional<int> winnerSeat; // nullopt = draw
 		EndReason reason = EndReason::Normal;
 
-		bool isDraw() const { return !winnerSeat.has_value(); }
+		bool isDraw() const;
 
-		static GameResult win(int seat, EndReason reason = EndReason::Normal)
-		{
-			return GameResult{ seat, reason };
-		}
+		static GameResult win(int seat, EndReason reason = EndReason::Normal);
+		static GameResult draw(EndReason reason = EndReason::Normal);
 
-		static GameResult draw(EndReason reason = EndReason::Normal)
-		{
-			return GameResult{ std::nullopt, reason };
-		}
-
-		bool operator==(const GameResult& other) const
-		{
-			return winnerSeat == other.winnerSeat && reason == other.reason;
-		}
-
-		bool operator!=(const GameResult& other) const
-		{
-			return !(*this == other);
-		}
+		bool operator==(const GameResult& other) const;
+		bool operator!=(const GameResult& other) const;
 	};
 
 	void writeOptionalResult(const std::optional<GameResult>& res, BinaryWriter& out);

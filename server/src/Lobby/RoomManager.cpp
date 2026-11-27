@@ -1,6 +1,7 @@
 #include "Lobby/RoomManager.hpp"
 
 #include "CommonUtility.hpp"
+#include "GameCore/BinaryIO.hpp"
 #include "GameCore/GameCatalog.hpp"
 
 Games::RoomSummary LobbyRoom::toSummary() const
@@ -64,20 +65,17 @@ RoomActionResult RoomManager::createRoom(const std::string& hostUsername, const 
 	const GameCore::GameModeId modeId{ static_cast<GameCore::GameType>(req.gameType), req.mode };
 	const GameCore::GameModeInfo* modeInfo = GameCore::GameCatalog::instance().findMode(modeId);
 	if (!modeInfo)
-		return { false, "Unknown game or mode.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "Unknown game or mode." };
 
 	if (req.opponentKind == Games::OpponentKind::Ai && !modeInfo->supportsAi)
-		return { false, "AI opponent is not supported for this game mode.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "AI opponent is not supported for this game mode." };
 
 	const std::string userKey = Games::toLower(hostUsername);
 	if (countActiveRoomsForUser(userKey) >= m_maxRoomsPerUser)
 	{
 		return {
 			false,
-			"You can only participate in up to " + std::to_string(m_maxRoomsPerUser) + " active rooms at once.",
-			std::nullopt,
-			std::nullopt,
-			std::nullopt
+			"You can only participate in up to " + std::to_string(m_maxRoomsPerUser) + " active rooms at once."
 		};
 	}
 
@@ -104,20 +102,23 @@ RoomActionResult RoomManager::createRoom(const std::string& hostUsername, const 
 			if (i != hostSeat)
 				room.seats[i] = kAiSeatLabel;
 		}
-		room.status = Games::RoomStatus::Playing;
+		startGameInRoom(room);
 	}
 	else
 	{
 		room.status = Games::RoomStatus::Waiting;
 	}
 
+	const uint32_t roomId = room.roomId;
 	const Games::RoomSummary summary = room.toSummary();
-	m_rooms.emplace(room.roomId, std::move(room));
+	auto [it, inserted] = m_rooms.emplace(roomId, std::move(room));
 
 	RoomActionResult res;
 	res.success = true;
 	res.roomInfo = Games::RoomInfoMsg{ summary, static_cast<int8_t>(hostSeat), false };
 	res.updatedSummary = summary;
+	if (it->second.game)
+		res.initialViews = buildAllParticipantViews(it->second);
 
 	return res;
 }
@@ -126,24 +127,21 @@ RoomActionResult RoomManager::joinRoom(uint32_t roomId, const std::string& usern
 {
 	const auto it = m_rooms.find(roomId);
 	if (it == m_rooms.end())
-		return { false, "Room not found.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "Room not found." };
 
 	LobbyRoom& room = it->second;
 	if (room.status != Games::RoomStatus::Waiting)
-		return { false, "Room is not open for joining.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "Room is not open for joining." };
 
 	const std::string userKey = Games::toLower(username);
 	if (isUserInRoom(room, userKey))
-		return { false, "You are already in this room.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "You are already in this room." };
 
 	if (countActiveRoomsForUser(userKey) >= m_maxRoomsPerUser)
 	{
 		return {
 			false,
-			"You can only participate in up to " + std::to_string(m_maxRoomsPerUser) + " active rooms at once.",
-			std::nullopt,
-			std::nullopt,
-			std::nullopt
+			"You can only participate in up to " + std::to_string(m_maxRoomsPerUser) + " active rooms at once."
 		};
 	}
 
@@ -157,7 +155,7 @@ RoomActionResult RoomManager::joinRoom(uint32_t roomId, const std::string& usern
 		}
 	}
 	if (openSeat < 0)
-		return { false, "Room is already full.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "Room is already full." };
 
 	room.seats[openSeat] = username;
 
@@ -171,13 +169,15 @@ RoomActionResult RoomManager::joinRoom(uint32_t roomId, const std::string& usern
 		}
 	}
 	if (allFilled)
-		room.status = Games::RoomStatus::Playing;
+		startGameInRoom(room);
 
 	const Games::RoomSummary summary = room.toSummary();
 	RoomActionResult res;
 	res.success = true;
 	res.roomInfo = Games::RoomInfoMsg{ summary, static_cast<int8_t>(openSeat), false };
 	res.updatedSummary = summary;
+	if (room.game)
+		res.initialViews = buildAllParticipantViews(room);
 
 	return res;
 }
@@ -186,20 +186,28 @@ RoomActionResult RoomManager::spectateRoom(uint32_t roomId, const std::string& u
 {
 	const auto it = m_rooms.find(roomId);
 	if (it == m_rooms.end())
-		return { false, "Room not found.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "Room not found." };
 
 	LobbyRoom& room = it->second;
 	const std::string userKey = Games::toLower(username);
 	if (isUserInRoom(room, userKey))
-		return { false, "You are already in this room.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "You are already in this room." };
 
 	room.spectators.insert(userKey);
+	room.spectatorPerspectives[userKey] = GameCore::Perspective::omniscient();
 
 	const Games::RoomSummary summary = room.toSummary();
 	RoomActionResult res;
 	res.success = true;
 	res.roomInfo = Games::RoomInfoMsg{ summary, -1, true };
 	res.updatedSummary = summary;
+	if (room.game)
+	{
+		res.initialViews.push_back(TargetedGameView{
+			userKey,
+			buildViewFor(room, GameCore::Perspective::omniscient())
+		});
+	}
 
 	return res;
 }
@@ -208,14 +216,14 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 {
 	const auto it = m_rooms.find(roomId);
 	if (it == m_rooms.end())
-		return { false, "Room not found.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "Room not found." };
 
 	LobbyRoom& room = it->second;
 	const std::string userKey = Games::toLower(username);
 
-	// Spectator leaving
 	if (room.spectators.erase(userKey) > 0)
 	{
+		room.spectatorPerspectives.erase(userKey);
 		RoomActionResult res;
 		res.success = true;
 		res.updatedSummary = room.toSummary();
@@ -225,7 +233,21 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 
 	const int seat = findUserSeat(room, userKey);
 	if (seat < 0)
-		return { false, "You are not in this room.", std::nullopt, std::nullopt, std::nullopt };
+		return { false, "You are not in this room." };
+
+	RoomActionResult res;
+	res.success = true;
+
+	// If leaving a game in progress, forfeit so the opponent wins cleanly
+	if (room.status == Games::RoomStatus::Playing && room.game && !room.game->result().has_value())
+	{
+		room.game->forfeit(seat, GameCore::EndReason::Resign);
+		room.status = Games::RoomStatus::Finished;
+		room.pendingRequest.reset();
+		res.gameOver = buildGameOver(roomId, *room.game->result());
+		res.notifyUsers = collectHumanParticipants(room);
+		res.initialViews = buildAllParticipantViews(room);
+	}
 
 	const bool hostLeavingBeforeStart =
 		room.status == Games::RoomStatus::Waiting
@@ -236,16 +258,250 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 	if (hostLeavingBeforeStart || !hasAnyHumanParticipant(room))
 	{
 		m_rooms.erase(it);
-		RoomActionResult res;
-		res.success = true;
 		res.removedRoomId = roomId;
 
 		return res;
 	}
 
-	RoomActionResult res;
-	res.success = true;
 	res.updatedSummary = room.toSummary();
+
+	return res;
+}
+
+GameSessionResult RoomManager::submitAction(
+	uint32_t roomId,
+	const std::string& username,
+	const std::vector<uint8_t>& actionData)
+{
+	const auto it = m_rooms.find(roomId);
+	if (it == m_rooms.end())
+		return { false, "Room not found." };
+
+	LobbyRoom& room = it->second;
+	if (room.status != Games::RoomStatus::Playing || !room.game)
+		return { false, "Game is not currently active." };
+
+	const int seat = findUserSeat(room, Games::toLower(username));
+	if (seat < 0)
+		return { false, "Only seated players can perform actions." };
+
+	auto snapshotBefore = room.game->clone();
+	GameCore::BinaryReader reader(actionData);
+	if (!room.game->applyAction(seat, reader))
+		return { false, "Illegal action." };
+
+	room.history.push_back(GameHistoryEntry{ std::move(snapshotBefore), seat });
+
+	GameSessionResult res;
+	res.success = true;
+	res.participants = collectHumanParticipants(room);
+
+	// Any pending draw/takeback request expires once a move is played
+	if (room.pendingRequest.has_value())
+	{
+		res.requestState = Games::RequestStateMsg{
+			roomId,
+			room.pendingRequest->kind,
+			Games::RequestStatus::Expired,
+			room.pendingRequest->requesterUsername
+		};
+		room.pendingRequest.reset();
+	}
+
+	if (const auto gameResult = room.game->result(); gameResult.has_value())
+	{
+		room.status = Games::RoomStatus::Finished;
+		res.gameOver = buildGameOver(roomId, *gameResult);
+		res.updatedSummary = room.toSummary();
+	}
+
+	res.views = buildAllParticipantViews(room);
+
+	return res;
+}
+
+GameSessionResult RoomManager::resign(uint32_t roomId, const std::string& username)
+{
+	const auto it = m_rooms.find(roomId);
+	if (it == m_rooms.end())
+		return { false, "Room not found." };
+
+	LobbyRoom& room = it->second;
+	if (room.status != Games::RoomStatus::Playing || !room.game)
+		return { false, "Game is not currently active." };
+
+	const int seat = findUserSeat(room, Games::toLower(username));
+	if (seat < 0)
+		return { false, "Only seated players can resign." };
+
+	room.game->forfeit(seat, GameCore::EndReason::Resign);
+	room.status = Games::RoomStatus::Finished;
+
+	GameSessionResult res;
+	res.success = true;
+	res.participants = collectHumanParticipants(room);
+
+	if (room.pendingRequest.has_value())
+	{
+		res.requestState = Games::RequestStateMsg{
+			roomId,
+			room.pendingRequest->kind,
+			Games::RequestStatus::Expired,
+			room.pendingRequest->requesterUsername
+		};
+		room.pendingRequest.reset();
+	}
+
+	if (const auto gameResult = room.game->result(); gameResult.has_value())
+		res.gameOver = buildGameOver(roomId, *gameResult);
+
+	res.updatedSummary = room.toSummary();
+	res.views = buildAllParticipantViews(room);
+
+	return res;
+}
+
+GameSessionResult RoomManager::offerDraw(uint32_t roomId, const std::string& username)
+{
+	const auto it = m_rooms.find(roomId);
+	if (it == m_rooms.end())
+		return { false, "Room not found." };
+
+	LobbyRoom& room = it->second;
+	if (room.status != Games::RoomStatus::Playing || !room.game)
+		return { false, "Game is not currently active." };
+
+	const int seat = findUserSeat(room, Games::toLower(username));
+	if (seat < 0)
+		return { false, "Only seated players can offer a draw." };
+
+	if (room.pendingRequest.has_value())
+		return { false, "There is already a pending request in this room." };
+
+	room.pendingRequest = PendingRoomRequest{ Games::RequestKind::Draw, seat, username };
+
+	GameSessionResult res;
+	res.success = true;
+	res.participants = collectHumanParticipants(room);
+	res.requestState = Games::RequestStateMsg{
+		roomId,
+		Games::RequestKind::Draw,
+		Games::RequestStatus::Pending,
+		username
+	};
+
+	return res;
+}
+
+GameSessionResult RoomManager::requestTakeback(uint32_t roomId, const std::string& username)
+{
+	const auto it = m_rooms.find(roomId);
+	if (it == m_rooms.end())
+		return { false, "Room not found." };
+
+	LobbyRoom& room = it->second;
+	if (room.status != Games::RoomStatus::Playing || !room.game)
+		return { false, "Game is not currently active." };
+
+	const int seat = findUserSeat(room, Games::toLower(username));
+	if (seat < 0)
+		return { false, "Only seated players can request a takeback." };
+
+	if (room.pendingRequest.has_value())
+		return { false, "There is already a pending request in this room." };
+
+	if (!hasHistoryForSeat(room, seat))
+		return { false, "No move available to take back." };
+
+	room.pendingRequest = PendingRoomRequest{ Games::RequestKind::Takeback, seat, username };
+
+	GameSessionResult res;
+	res.success = true;
+	res.participants = collectHumanParticipants(room);
+	res.requestState = Games::RequestStateMsg{
+		roomId,
+		Games::RequestKind::Takeback,
+		Games::RequestStatus::Pending,
+		username
+	};
+
+	return res;
+}
+
+GameSessionResult RoomManager::respondToRequest(
+	uint32_t roomId,
+	const std::string& username,
+	Games::RequestKind kind,
+	bool accept)
+{
+	const auto it = m_rooms.find(roomId);
+	if (it == m_rooms.end())
+		return { false, "Room not found." };
+
+	LobbyRoom& room = it->second;
+	if (room.status != Games::RoomStatus::Playing || !room.game)
+		return { false, "Game is not currently active." };
+
+	const int seat = findUserSeat(room, Games::toLower(username));
+	if (seat < 0)
+		return { false, "Only seated players can respond to requests." };
+
+	if (!room.pendingRequest.has_value() || room.pendingRequest->kind != kind)
+		return { false, "No matching pending request." };
+
+	if (room.pendingRequest->requesterSeat == seat)
+		return { false, "You cannot respond to your own request." };
+
+	const PendingRoomRequest req = *room.pendingRequest;
+	room.pendingRequest.reset();
+
+	GameSessionResult res;
+	res.success = true;
+	res.participants = collectHumanParticipants(room);
+
+	if (!accept)
+	{
+		res.requestState = Games::RequestStateMsg{
+			roomId,
+			req.kind,
+			Games::RequestStatus::Declined,
+			req.requesterUsername
+		};
+
+		return res;
+	}
+
+	res.requestState = Games::RequestStateMsg{
+		roomId,
+		req.kind,
+		Games::RequestStatus::Accepted,
+		req.requesterUsername
+	};
+
+	if (req.kind == Games::RequestKind::Draw)
+	{
+		room.game->agreeDraw();
+		room.status = Games::RoomStatus::Finished;
+		if (const auto gameResult = room.game->result(); gameResult.has_value())
+			res.gameOver = buildGameOver(roomId, *gameResult);
+		res.updatedSummary = room.toSummary();
+		res.views = buildAllParticipantViews(room);
+	}
+	else if (req.kind == Games::RequestKind::Takeback)
+	{
+		// Pop snapshots back to the requester's most recent move so it is their turn again
+		while (!room.history.empty())
+		{
+			auto entry = std::move(room.history.back());
+			room.history.pop_back();
+			if (entry.actingSeat == req.requesterSeat)
+			{
+				room.game = std::move(entry.snapshot);
+				break;
+			}
+		}
+		res.views = buildAllParticipantViews(room);
+	}
 
 	return res;
 }
@@ -261,7 +517,10 @@ RoomManager::DisconnectCleanup RoomManager::handleUserDisconnected(const std::st
 		bool changed = false;
 
 		if (room.spectators.erase(userKey) > 0)
+		{
+			room.spectatorPerspectives.erase(userKey);
 			changed = true;
+		}
 
 		const int seat = findUserSeat(room, userKey);
 		if (seat >= 0 && room.status == Games::RoomStatus::Waiting)
@@ -284,6 +543,11 @@ RoomManager::DisconnectCleanup RoomManager::handleUserDisconnected(const std::st
 	}
 
 	return cleanup;
+}
+
+size_t RoomManager::roomCount() const
+{
+	return m_rooms.size();
 }
 
 size_t RoomManager::countActiveRoomsForUser(const std::string& userKey) const
@@ -330,4 +594,97 @@ bool RoomManager::hasAnyHumanParticipant(const LobbyRoom& room) const
 	}
 
 	return false;
+}
+
+bool RoomManager::hasHistoryForSeat(const LobbyRoom& room, int seat) const
+{
+	for (const auto& entry : room.history)
+	{
+		if (entry.actingSeat == seat)
+			return true;
+	}
+
+	return false;
+}
+
+void RoomManager::startGameInRoom(LobbyRoom& room)
+{
+	const GameCore::GameModeId modeId{ static_cast<GameCore::GameType>(room.gameType), room.mode };
+	room.game = GameCore::GameCatalog::instance().createGame(modeId);
+	room.history.clear();
+	room.pendingRequest.reset();
+	room.status = Games::RoomStatus::Playing;
+}
+
+std::vector<std::string> RoomManager::collectHumanParticipants(const LobbyRoom& room) const
+{
+	std::vector<std::string> users;
+	for (const auto& seat : room.seats)
+	{
+		if (!seat.empty() && seat != kAiSeatLabel)
+			users.push_back(Games::toLower(seat));
+	}
+	for (const auto& specKey : room.spectators)
+		users.push_back(specKey);
+
+	return users;
+}
+
+std::vector<TargetedGameView> RoomManager::buildAllParticipantViews(const LobbyRoom& room) const
+{
+	std::vector<TargetedGameView> views;
+	if (!room.game)
+		return views;
+
+	for (int i = 0; i < static_cast<int>(room.seats.size()); ++i)
+	{
+		if (!room.seats[i].empty() && room.seats[i] != kAiSeatLabel)
+		{
+			views.push_back(TargetedGameView{
+				Games::toLower(room.seats[i]),
+				buildViewFor(room, GameCore::Perspective::seat(i))
+			});
+		}
+	}
+
+	for (const auto& specKey : room.spectators)
+	{
+		GameCore::Perspective perspective = GameCore::Perspective::omniscient();
+		const auto pIt = room.spectatorPerspectives.find(specKey);
+		if (pIt != room.spectatorPerspectives.end())
+			perspective = pIt->second;
+
+		views.push_back(TargetedGameView{
+			specKey,
+			buildViewFor(room, perspective)
+		});
+	}
+
+	return views;
+}
+
+Games::GameViewMsg RoomManager::buildViewFor(const LobbyRoom& room, GameCore::Perspective perspective) const
+{
+	GameCore::BinaryWriter writer;
+	room.game->writeView(perspective, writer);
+
+	return Games::GameViewMsg{
+		room.roomId,
+		room.gameType,
+		room.mode,
+		writer.takeData()
+	};
+}
+
+Games::GameOverMsg RoomManager::buildGameOver(uint32_t roomId, const GameCore::GameResult& result)
+{
+	const int8_t winner = result.winnerSeat.has_value()
+		? static_cast<int8_t>(*result.winnerSeat)
+		: int8_t{ -1 };
+
+	return Games::GameOverMsg{
+		roomId,
+		winner,
+		static_cast<uint8_t>(result.reason)
+	};
 }

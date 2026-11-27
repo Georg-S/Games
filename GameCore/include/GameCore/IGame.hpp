@@ -26,20 +26,9 @@ namespace GameCore
 		GameType type = GameType::TicTacToe;
 		uint16_t mode = 0;
 
-		bool operator==(const GameModeId& other) const
-		{
-			return type == other.type && mode == other.mode;
-		}
-
-		bool operator!=(const GameModeId& other) const
-		{
-			return !(*this == other);
-		}
-
-		bool operator<(const GameModeId& other) const
-		{
-			return std::tie(type, mode) < std::tie(other.type, other.mode);
-		}
+		bool operator==(const GameModeId& other) const;
+		bool operator!=(const GameModeId& other) const;
+		bool operator<(const GameModeId& other) const;
 	};
 
 	/// Special return values for IGame::currentSeat()

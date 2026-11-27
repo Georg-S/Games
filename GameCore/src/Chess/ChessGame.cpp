@@ -240,6 +240,31 @@ namespace GameCore
 		return std::make_unique<ChessGame>(*this);
 	}
 
+	int ChessGame::seatCount() const
+	{
+		return 2;
+	}
+
+	std::optional<GameResult> ChessGame::result() const
+	{
+		return m_result;
+	}
+
+	ChessMode ChessGame::mode() const
+	{
+		return m_mode;
+	}
+
+	ChessPhase ChessGame::phase() const
+	{
+		return m_phase;
+	}
+
+	const chess::Board& ChessGame::board() const
+	{
+		return m_board;
+	}
+
 	int ChessGame::currentSeat() const
 	{
 		if (m_result.has_value())

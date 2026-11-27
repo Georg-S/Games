@@ -12,11 +12,12 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QTableView>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "Theme.hpp"
 
-MainWindow::MainWindow(QWidget* parent)
+MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 	: QMainWindow(parent)
 	, m_ui(std::make_unique<Ui::MainWindow>())
 {
@@ -122,6 +123,7 @@ MainWindow::MainWindow(QWidget* parent)
 		const bool wasLoggedIn = !m_loggedInUser.isEmpty();
 		m_loggedInUser.clear();
 		m_pendingAuthRequest.reset();
+		closeAllGameWindows();
 		m_lobbyModel->clear();
 
 		if (m_changePasswordDialog->isVisible())
@@ -168,15 +170,38 @@ MainWindow::MainWindow(QWidget* parent)
 		m_loginDialog->setBusy(false);
 		if (!msg.success)
 		{
-			m_loginDialog->showError(QString::fromUtf8(msg.errorMessage.c_str()));
+			if (m_autoRegisterFallback.has_value())
+			{
+				const auto regReq = std::move(*m_autoRegisterFallback);
+				m_autoRegisterFallback.reset();
+				m_statusLabel->setText(tr("Account not found — registering %1...")
+					.arg(QString::fromUtf8(regReq.username.c_str())));
+				// Wait past the server's 1s failed-auth cooldown before retrying as registration
+				QTimer::singleShot(1100, this, [this, regReq]()
+				{
+					submitAuthRequest(regReq);
+				});
+
+				return;
+			}
+
+			const QString err = QString::fromUtf8(msg.errorMessage.c_str());
+			if (m_loginDialog->isVisible())
+				m_loginDialog->showError(err);
+			else
+				m_statusLabel->setText(tr("Sign-in failed: %1").arg(err));
 
 			return;
 		}
 
+		m_autoRegisterFallback.reset();
 		m_loggedInUser = QString::fromUtf8(msg.username.c_str());
-		saveRememberedUsername(m_loggedInUser, m_loginDialog->rememberUsername());
-		m_loginDialog->clearPasswords();
-		m_loginDialog->accept();
+		if (m_loginDialog->isVisible())
+		{
+			saveRememberedUsername(m_loggedInUser, m_loginDialog->rememberUsername());
+			m_loginDialog->clearPasswords();
+			m_loginDialog->accept();
+		}
 		m_statusLabel->setText(tr("Signed in as %1 (%2:%3)")
 			.arg(m_loggedInUser)
 			.arg(m_settingsDialog->getHost())
@@ -222,28 +247,67 @@ MainWindow::MainWindow(QWidget* parent)
 	connect(m_networkClient.get(), &NetworkClient::roomUpdated, this, [this](const Games::RoomSummary& summary)
 	{
 		m_lobbyModel->upsertRoom(summary);
+		if (auto it = m_gameWindows.find(summary.roomId); it != m_gameWindows.end())
+			it->second->updateRoomSummary(summary);
 		updateUiState();
 	});
 
 	connect(m_networkClient.get(), &NetworkClient::roomRemoved, this, [this](const Games::RoomRemovedMsg& msg)
 	{
 		m_lobbyModel->removeRoom(msg.roomId);
+		if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())
+		{
+			it->second->forceCloseWithoutPrompt();
+			m_gameWindows.erase(it);
+		}
 		updateUiState();
 	});
 
 	connect(m_networkClient.get(), &NetworkClient::roomInfoReceived, this, [this](const Games::RoomInfoMsg& msg)
 	{
 		m_lobbyModel->upsertRoom(msg.summary);
-		if (msg.isSpectator)
-			m_statusLabel->setText(tr("Spectating room #%1").arg(msg.summary.roomId));
-		else
-			m_statusLabel->setText(tr("In room #%1 (seat %2)").arg(msg.summary.roomId).arg(msg.assignedSeat + 1));
+		openOrFocusGameWindow(msg);
 		updateUiState();
 	});
 
 	connect(m_networkClient.get(), &NetworkClient::roomErrorReceived, this, [this](const Games::RoomErrorMsg& msg)
 	{
-		QMessageBox::warning(this, tr("Lobby Error"), QString::fromUtf8(msg.errorMessage.c_str()));
+		const QString text = QString::fromUtf8(msg.errorMessage.c_str());
+		if (msg.roomId != 0)
+		{
+			if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())
+			{
+				it->second->showActionRejected(text);
+
+				return;
+			}
+		}
+
+		QMessageBox::warning(this, tr("Lobby Error"), text);
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::gameViewReceived, this, [this](const Games::GameViewMsg& msg)
+	{
+		if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())
+			it->second->applyGameView(msg);
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::gameOverReceived, this, [this](const Games::GameOverMsg& msg)
+	{
+		if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())
+			it->second->applyGameOver(msg);
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::actionRejected, this, [this](const Games::ActionRejectedMsg& msg)
+	{
+		if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())
+			it->second->showActionRejected(QString::fromUtf8(msg.reason.c_str()));
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::requestStateReceived, this, [this](const Games::RequestStateMsg& msg)
+	{
+		if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())
+			it->second->applyRequestState(msg);
 	});
 
 	const QDir appDir(QCoreApplication::applicationDirPath());
@@ -253,12 +317,35 @@ MainWindow::MainWindow(QWidget* parent)
 	applyTheme(m_settingsDialog->getTheme());
 	updateUiState();
 
-	if (m_settingsDialog->getConnectOnStart())
+	if (autoConnectOnStart && m_settingsDialog->getConnectOnStart())
 		openLoginDialog();
+}
+
+void MainWindow::autoSignIn(const QString& username, const QString& password, bool registerIfMissing)
+{
+	Games::AuthRequestMsg loginReq;
+	loginReq.protocolVersion = Games::kProtocolVersion;
+	loginReq.isRegister = false;
+	loginReq.username = username.toStdString();
+	loginReq.password = password.toStdString();
+
+	if (registerIfMissing)
+	{
+		Games::AuthRequestMsg regReq = loginReq;
+		regReq.isRegister = true;
+		m_autoRegisterFallback = regReq;
+	}
+	else
+	{
+		m_autoRegisterFallback.reset();
+	}
+
+	submitAuthRequest(loginReq);
 }
 
 MainWindow::~MainWindow()
 {
+	closeAllGameWindows();
 	if (m_networkClient)
 	{
 		m_networkClient->disconnect(this);
@@ -458,4 +545,75 @@ void MainWindow::saveRememberedUsername(const QString& username, bool remember)
 	QSettings settings(m_settingsFilePath, QSettings::IniFormat);
 	settings.setValue("account/rememberUsername", remember);
 	settings.setValue("account/username", remember ? username : QString());
+}
+
+const Games::CatalogEntry* MainWindow::findCatalogEntry(uint16_t gameType, uint16_t mode) const
+{
+	for (const auto& entry : m_catalog)
+	{
+		if (entry.gameType == gameType && entry.mode == mode)
+			return &entry;
+	}
+
+	return nullptr;
+}
+
+void MainWindow::openOrFocusGameWindow(const Games::RoomInfoMsg& info)
+{
+	const uint32_t roomId = info.summary.roomId;
+	if (auto it = m_gameWindows.find(roomId); it != m_gameWindows.end())
+	{
+		it->second->updateRoomSummary(info.summary);
+		it->second->show();
+		it->second->raise();
+		it->second->activateWindow();
+
+		return;
+	}
+
+	const auto* catalogEntry = findCatalogEntry(info.summary.gameType, info.summary.mode);
+	auto win = std::make_unique<GameWindow>(info, catalogEntry, m_loggedInUser);
+
+	connect(win.get(), &GameWindow::actionSubmitted, this, [this](uint32_t id, const std::vector<uint8_t>& data)
+	{
+		m_networkClient->submitAction(id, data);
+	});
+	connect(win.get(), &GameWindow::resignRequested, this, [this](uint32_t id)
+	{
+		m_networkClient->resign(id);
+	});
+	connect(win.get(), &GameWindow::offerDrawRequested, this, [this](uint32_t id)
+	{
+		m_networkClient->offerDraw(id);
+	});
+	connect(win.get(), &GameWindow::takebackRequested, this, [this](uint32_t id)
+	{
+		m_networkClient->requestTakeback(id);
+	});
+	connect(win.get(), &GameWindow::respondToRequest, this, [this](uint32_t id, Games::RequestKind kind, bool accept)
+	{
+		m_networkClient->respondToRequest(id, kind, accept);
+	});
+	connect(win.get(), &GameWindow::leaveRequested, this, [this](uint32_t id)
+	{
+		m_networkClient->leaveRoom(id);
+		if (auto it = m_gameWindows.find(id); it != m_gameWindows.end())
+		{
+			it->second.release()->deleteLater();
+			m_gameWindows.erase(it);
+		}
+	});
+
+	win->show();
+	m_gameWindows.emplace(roomId, std::move(win));
+}
+
+void MainWindow::closeAllGameWindows()
+{
+	for (auto& [id, win] : m_gameWindows)
+	{
+		if (win)
+			win->forceCloseWithoutPrompt();
+	}
+	m_gameWindows.clear();
 }

@@ -1,7 +1,75 @@
 #include "GameCore/Result.hpp"
 
+#include "GameCore/IGame.hpp"
+#include "GameCore/Perspective.hpp"
+
 namespace GameCore
 {
+	Perspective Perspective::seat(int s)
+	{
+		return Perspective{ s };
+	}
+
+	Perspective Perspective::omniscient()
+	{
+		return Perspective{ std::nullopt };
+	}
+
+	bool Perspective::isOmniscient() const
+	{
+		return !seatIndex.has_value();
+	}
+
+	bool Perspective::operator==(const Perspective& other) const
+	{
+		return seatIndex == other.seatIndex;
+	}
+
+	bool Perspective::operator!=(const Perspective& other) const
+	{
+		return !(*this == other);
+	}
+
+	bool GameModeId::operator==(const GameModeId& other) const
+	{
+		return type == other.type && mode == other.mode;
+	}
+
+	bool GameModeId::operator!=(const GameModeId& other) const
+	{
+		return !(*this == other);
+	}
+
+	bool GameModeId::operator<(const GameModeId& other) const
+	{
+		return std::tie(type, mode) < std::tie(other.type, other.mode);
+	}
+
+	bool GameResult::isDraw() const
+	{
+		return !winnerSeat.has_value();
+	}
+
+	GameResult GameResult::win(int seat, EndReason reason)
+	{
+		return GameResult{ seat, reason };
+	}
+
+	GameResult GameResult::draw(EndReason reason)
+	{
+		return GameResult{ std::nullopt, reason };
+	}
+
+	bool GameResult::operator==(const GameResult& other) const
+	{
+		return winnerSeat == other.winnerSeat && reason == other.reason;
+	}
+
+	bool GameResult::operator!=(const GameResult& other) const
+	{
+		return !(*this == other);
+	}
+
 	void writeOptionalResult(const std::optional<GameResult>& res, BinaryWriter& out)
 	{
 		const uint8_t hasResult = res.has_value() ? 1u : 0u;

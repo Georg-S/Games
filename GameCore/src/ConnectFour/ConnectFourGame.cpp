@@ -2,6 +2,16 @@
 
 namespace GameCore
 {
+	void ConnectFourAction::write(BinaryWriter& out) const
+	{
+		out.write(column);
+	}
+
+	bool ConnectFourAction::read(BinaryReader& in, ConnectFourAction& out)
+	{
+		return in.read(out.column) && in.atEnd();
+	}
+
 	void ConnectFourView::write(BinaryWriter& out) const
 	{
 		out.writeBytes(cells.data(), cells.size());
@@ -20,9 +30,29 @@ namespace GameCore
 			&& readOptionalResult(in, out.result);
 	}
 
+	GameModeId ConnectFourGame::modeId() const
+	{
+		return kConnectFourClassicMode;
+	}
+
 	std::unique_ptr<IGame> ConnectFourGame::clone() const
 	{
 		return std::make_unique<ConnectFourGame>(*this);
+	}
+
+	int ConnectFourGame::seatCount() const
+	{
+		return 2;
+	}
+
+	std::optional<GameResult> ConnectFourGame::result() const
+	{
+		return m_result;
+	}
+
+	const cn4::Board& ConnectFourGame::board() const
+	{
+		return m_board;
 	}
 
 	int ConnectFourGame::currentSeat() const

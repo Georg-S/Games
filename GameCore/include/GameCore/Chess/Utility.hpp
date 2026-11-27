@@ -19,8 +19,8 @@ namespace GameCore::chess
 		Position from = {};
 		Position to = {};
 
-		bool operator==(const Move& other) const { return from == other.from && to == other.to; }
-		bool operator!=(const Move& other) const { return !(*this == other); }
+		bool operator==(const Move& other) const;
+		bool operator!=(const Move& other) const;
 	};
 
 	std::string toChessPositionString(const Position& pos);

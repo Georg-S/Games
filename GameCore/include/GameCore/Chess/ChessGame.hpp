@@ -98,17 +98,17 @@ namespace GameCore
 
 		GameModeId modeId() const override;
 		std::unique_ptr<IGame> clone() const override;
-		int seatCount() const override { return 2; }
+		int seatCount() const override;
 		int currentSeat() const override;
 		bool applyAction(int seat, BinaryReader& action) override;
 		void writeView(Perspective who, BinaryWriter& out) const override;
-		std::optional<GameResult> result() const override { return m_result; }
+		std::optional<GameResult> result() const override;
 		void forfeit(int seat, EndReason reason = EndReason::Resign) override;
 		void agreeDraw() override;
 
-		ChessMode mode() const { return m_mode; }
-		ChessPhase phase() const { return m_phase; }
-		const chess::Board& board() const { return m_board; }
+		ChessMode mode() const;
+		ChessPhase phase() const;
+		const chess::Board& board() const;
 		std::string fenString() const;
 		std::vector<chess::Position> legalDestinations(const chess::Position& from) const;
 

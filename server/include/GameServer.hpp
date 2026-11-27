@@ -33,7 +33,7 @@ public:
 
 	void start();
 	void stop();
-	bool isRunning() const { return m_running.load(); }
+	bool isRunning() const;
 
 private:
 	void loop();
@@ -45,7 +45,14 @@ private:
 	void handleJoinRoom(uint32_t clientId, net::DataBuffer& body);
 	void handleSpectate(uint32_t clientId, net::DataBuffer& body);
 	void handleLeaveRoom(uint32_t clientId, net::DataBuffer& body);
+	void handleSubmitAction(uint32_t clientId, net::DataBuffer& body);
+	void handleResign(uint32_t clientId, net::DataBuffer& body);
+	void handleOfferDraw(uint32_t clientId, net::DataBuffer& body);
+	void handleRequestTakeback(uint32_t clientId, net::DataBuffer& body);
+	void handleRespondToRequest(uint32_t clientId, net::DataBuffer& body);
 	void applyRoomActionResult(uint32_t clientId, uint32_t fallbackRoomId, const RoomActionResult& res);
+	void applyGameSessionResult(uint32_t clientId, uint32_t roomId, const GameSessionResult& res, bool isAction);
+	void sendToUser(const std::string& normalizedUserKey, std::shared_ptr<net::Message> msg);
 	void broadcastToAuthenticated(std::shared_ptr<net::Message> msg);
 	void tick(std::chrono::steady_clock::time_point now);
 

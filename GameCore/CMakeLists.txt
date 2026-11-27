@@ -22,6 +22,7 @@ set(GAMECORE_HEADERS
 )
 
 set(GAMECORE_SOURCES
+	"src/BinaryIO.cpp"
 	"src/BitUtility.cpp"
 	"src/GameCatalog.cpp"
 	"src/Result.cpp"
