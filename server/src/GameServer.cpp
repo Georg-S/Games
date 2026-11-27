@@ -101,12 +101,42 @@ void GameServer::dispatchMessage(const net::ServerMessage& msg)
 		break;
 	}
 	case Games::MsgType::GetCatalog:
+		m_tcpServer.sendMessage(Games::makeProtocolMessage(
+			msg.fromID,
+			Games::MsgType::Catalog,
+			RoomManager::buildCatalogMessage()));
+		break;
 	case Games::MsgType::ListRooms:
+		m_tcpServer.sendMessage(Games::makeProtocolMessage(
+			msg.fromID,
+			Games::MsgType::RoomList,
+			m_roomManager.buildRoomListMessage()));
+		break;
 	case Games::MsgType::CreateRoom:
+	{
+		net::DataBuffer body = msg.getBodyAsDataBuffer();
+		handleCreateRoom(msg.fromID, body);
+		break;
+	}
 	case Games::MsgType::JoinRoom:
+	{
+		net::DataBuffer body = msg.getBodyAsDataBuffer();
+		handleJoinRoom(msg.fromID, body);
+		break;
+	}
 	case Games::MsgType::Spectate:
-	case Games::MsgType::SetPerspective:
+	{
+		net::DataBuffer body = msg.getBodyAsDataBuffer();
+		handleSpectate(msg.fromID, body);
+		break;
+	}
 	case Games::MsgType::LeaveRoom:
+	{
+		net::DataBuffer body = msg.getBodyAsDataBuffer();
+		handleLeaveRoom(msg.fromID, body);
+		break;
+	}
+	case Games::MsgType::SetPerspective:
 	case Games::MsgType::SubmitAction:
 	case Games::MsgType::Resign:
 	case Games::MsgType::OfferDraw:
@@ -127,13 +157,24 @@ void GameServer::handleConnectionClosed(uint32_t clientId)
 	const auto it = m_sessionToUser.find(clientId);
 	if (it != m_sessionToUser.end())
 	{
-		const std::string userKey = FileUserRepository::normalizeUsernameKey(it->second);
+		const std::string username = it->second;
+		const std::string userKey = FileUserRepository::normalizeUsernameKey(username);
 		const auto userIt = m_userToSession.find(userKey);
-		if (userIt != m_userToSession.end() && userIt->second == clientId)
+		const bool wasActiveSession = (userIt != m_userToSession.end() && userIt->second == clientId);
+		if (wasActiveSession)
 			m_userToSession.erase(userIt);
 
-		std::cout << "User disconnected: " << it->second << " (session " << clientId << ")\n";
+		std::cout << "User disconnected: " << username << " (session " << clientId << ")\n";
 		m_sessionToUser.erase(it);
+
+		if (wasActiveSession)
+		{
+			const auto cleanup = m_roomManager.handleUserDisconnected(username);
+			for (const auto& summary : cleanup.updatedRooms)
+				broadcastToAuthenticated(Games::makeProtocolMessage(net::BROADCAST, Games::MsgType::RoomUpdated, summary));
+			for (uint32_t roomId : cleanup.removedRoomIds)
+				broadcastToAuthenticated(Games::makeProtocolMessage(net::BROADCAST, Games::MsgType::RoomRemoved, Games::RoomRemovedMsg{ roomId }));
+		}
 
 		return;
 	}
@@ -212,6 +253,8 @@ void GameServer::handleAuthentication(uint32_t clientId, net::DataBuffer& body)
 	std::cout << "User authenticated: " << op.canonicalUsername << " (session " << clientId << ")\n";
 	const Games::AuthResultMsg res{ true, op.canonicalUsername, {} };
 	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::AuthResult, res));
+	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::Catalog, RoomManager::buildCatalogMessage()));
+	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::RoomList, m_roomManager.buildRoomListMessage()));
 }
 
 void GameServer::handleChangePassword(uint32_t clientId, net::DataBuffer& body)
@@ -232,6 +275,110 @@ void GameServer::handleChangePassword(uint32_t clientId, net::DataBuffer& body)
 	const AccountOpResult op = m_accountService.changePassword(userIt->second, req.currentPassword, req.newPassword);
 	const Games::ChangePasswordResultMsg res{ op.success, op.errorMessage };
 	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::ChangePasswordResult, res));
+}
+
+void GameServer::handleCreateRoom(uint32_t clientId, net::DataBuffer& body)
+{
+	const auto userIt = m_sessionToUser.find(clientId);
+	if (userIt == m_sessionToUser.end())
+		return;
+
+	Games::CreateRoomMsg req;
+	if (!Games::deserialize(body, req))
+	{
+		m_tcpServer.sendMessage(Games::makeProtocolMessage(
+			clientId, Games::MsgType::RoomError, Games::RoomErrorMsg{ 0, "Malformed create-room request." }));
+
+		return;
+	}
+
+	applyRoomActionResult(clientId, 0, m_roomManager.createRoom(userIt->second, req));
+}
+
+void GameServer::handleJoinRoom(uint32_t clientId, net::DataBuffer& body)
+{
+	const auto userIt = m_sessionToUser.find(clientId);
+	if (userIt == m_sessionToUser.end())
+		return;
+
+	Games::RoomIdMsg req;
+	if (!Games::deserialize(body, req))
+		return;
+
+	applyRoomActionResult(clientId, req.roomId, m_roomManager.joinRoom(req.roomId, userIt->second));
+}
+
+void GameServer::handleSpectate(uint32_t clientId, net::DataBuffer& body)
+{
+	const auto userIt = m_sessionToUser.find(clientId);
+	if (userIt == m_sessionToUser.end())
+		return;
+
+	Games::RoomIdMsg req;
+	if (!Games::deserialize(body, req))
+		return;
+
+	applyRoomActionResult(clientId, req.roomId, m_roomManager.spectateRoom(req.roomId, userIt->second));
+}
+
+void GameServer::handleLeaveRoom(uint32_t clientId, net::DataBuffer& body)
+{
+	const auto userIt = m_sessionToUser.find(clientId);
+	if (userIt == m_sessionToUser.end())
+		return;
+
+	Games::RoomIdMsg req;
+	if (!Games::deserialize(body, req))
+		return;
+
+	applyRoomActionResult(clientId, req.roomId, m_roomManager.leaveRoom(req.roomId, userIt->second));
+}
+
+void GameServer::applyRoomActionResult(uint32_t clientId, uint32_t fallbackRoomId, const RoomActionResult& res)
+{
+	if (!res.success)
+	{
+		m_tcpServer.sendMessage(Games::makeProtocolMessage(
+			clientId,
+			Games::MsgType::RoomError,
+			Games::RoomErrorMsg{ fallbackRoomId, res.errorMessage }));
+
+		return;
+	}
+
+	if (res.roomInfo.has_value())
+	{
+		m_tcpServer.sendMessage(Games::makeProtocolMessage(
+			clientId,
+			Games::MsgType::RoomInfo,
+			*res.roomInfo));
+	}
+
+	if (res.updatedSummary.has_value())
+	{
+		broadcastToAuthenticated(Games::makeProtocolMessage(
+			net::BROADCAST,
+			Games::MsgType::RoomUpdated,
+			*res.updatedSummary));
+	}
+
+	if (res.removedRoomId.has_value())
+	{
+		broadcastToAuthenticated(Games::makeProtocolMessage(
+			net::BROADCAST,
+			Games::MsgType::RoomRemoved,
+			Games::RoomRemovedMsg{ *res.removedRoomId }));
+	}
+}
+
+void GameServer::broadcastToAuthenticated(std::shared_ptr<net::Message> msg)
+{
+	for (const auto& [sessionId, username] : m_sessionToUser)
+	{
+		auto copy = std::make_shared<net::Message>(*msg);
+		copy->header.toID = sessionId;
+		m_tcpServer.sendMessage(std::move(copy));
+	}
 }
 
 void GameServer::tick(std::chrono::steady_clock::time_point /*now*/)

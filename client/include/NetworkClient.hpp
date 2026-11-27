@@ -22,7 +22,7 @@ public:
 	/// Connects asynchronously to host:port using the given CA certificate file for TLS verification.
 	/// Returns false and emits errorOccurred() if TCPClient initialization fails (e.g. missing CA cert).
 	bool connectToServer(const QString& host, uint16_t port, const QString& caCertPath);
-	void disconnectFromServer();
+	void disconnectFromServer(bool emitSignal = true);
 	bool isConnected() const;
 
 	// --- Client -> Server senders ---

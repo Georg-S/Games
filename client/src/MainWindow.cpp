@@ -4,8 +4,15 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QIcon>
+#include <QLabel>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
+#include <QTableView>
+#include <QVBoxLayout>
 
 #include "Theme.hpp"
 
@@ -14,6 +21,7 @@ MainWindow::MainWindow(QWidget* parent)
 	, m_ui(std::make_unique<Ui::MainWindow>())
 {
 	m_ui->setupUi(this);
+	resize(860, 520);
 
 	QMenu* fileMenu = m_ui->menubar->addMenu(tr("&File"));
 	fileMenu->addAction(m_ui->actionSettings);
@@ -49,7 +57,11 @@ MainWindow::MainWindow(QWidget* parent)
 	m_settingsDialog = std::make_unique<SettingsDialog>(this);
 	m_loginDialog = std::make_unique<LoginDialog>(this);
 	m_changePasswordDialog = std::make_unique<ChangePasswordDialog>(this);
+	m_createRoomDialog = std::make_unique<CreateRoomDialog>(this);
 	m_networkClient = std::make_unique<NetworkClient>(this);
+	m_lobbyModel = std::make_unique<LobbyModel>(this);
+
+	setupLobbyUi();
 
 	connect(m_actionConnect, &QAction::triggered, this, &MainWindow::openLoginDialog);
 	connect(m_actionDisconnect, &QAction::triggered, this, [this]()
@@ -60,6 +72,7 @@ MainWindow::MainWindow(QWidget* parent)
 	connect(m_actionChangePassword, &QAction::triggered, this, [this]()
 	{
 		m_changePasswordDialog->clearFields();
+		m_changePasswordDialog->adjustSize();
 		m_changePasswordDialog->open();
 	});
 
@@ -90,13 +103,13 @@ MainWindow::MainWindow(QWidget* parent)
 
 	connect(m_changePasswordDialog.get(), &ChangePasswordDialog::changePasswordRequested, this,
 		[this](const QString& currentPass, const QString& newPass)
-		{
-			m_networkClient->changePassword(currentPass.toStdString(), newPass.toStdString());
-		});
+	{
+		m_networkClient->changePassword(currentPass.toStdString(), newPass.toStdString());
+	});
 
 	connect(m_networkClient.get(), &NetworkClient::connected, this, [this]()
 	{
-		updateAccountActions();
+		updateUiState();
 		if (m_pendingAuthRequest.has_value())
 		{
 			const auto req = std::move(*m_pendingAuthRequest);
@@ -109,18 +122,17 @@ MainWindow::MainWindow(QWidget* parent)
 		const bool wasLoggedIn = !m_loggedInUser.isEmpty();
 		m_loggedInUser.clear();
 		m_pendingAuthRequest.reset();
+		m_lobbyModel->clear();
 
 		if (m_changePasswordDialog->isVisible())
 			m_changePasswordDialog->reject();
 
-		// If the user is still typing in LoginDialog (e.g. idle timeout after a failed login attempt),
-		// keep the dialog open so their next submit transparently reconnects.
 		if (m_loginDialog->isVisible())
 			m_loginDialog->setBusy(false);
 
 		if (wasLoggedIn)
-			m_ui->placeholderLabel->setText(tr("Disconnected from server."));
-		updateAccountActions();
+			m_statusLabel->setText(tr("Disconnected from server."));
+		updateUiState();
 	});
 	connect(m_networkClient.get(), &NetworkClient::connectionFailed, this, [this]()
 	{
@@ -129,25 +141,25 @@ MainWindow::MainWindow(QWidget* parent)
 		const QString err = tr("Unable to connect to %1:%2.")
 			.arg(m_settingsDialog->getHost())
 			.arg(m_settingsDialog->getPort());
-		m_ui->placeholderLabel->setText(err);
+		m_statusLabel->setText(err);
 		if (m_loginDialog->isVisible())
 		{
 			m_loginDialog->setBusy(false);
 			m_loginDialog->showError(err);
 		}
-		updateAccountActions();
+		updateUiState();
 	});
 	connect(m_networkClient.get(), &NetworkClient::errorOccurred, this, [this](const QString& err)
 	{
 		m_pendingAuthRequest.reset();
 		const QString msg = tr("Connection error: %1").arg(err);
-		m_ui->placeholderLabel->setText(msg);
+		m_statusLabel->setText(msg);
 		if (m_loginDialog->isVisible())
 		{
 			m_loginDialog->setBusy(false);
 			m_loginDialog->showError(msg);
 		}
-		updateAccountActions();
+		updateUiState();
 	});
 
 	connect(m_networkClient.get(), &NetworkClient::authResultReceived, this, [this](const Games::AuthResultMsg& msg)
@@ -165,16 +177,16 @@ MainWindow::MainWindow(QWidget* parent)
 		saveRememberedUsername(m_loggedInUser, m_loginDialog->rememberUsername());
 		m_loginDialog->clearPasswords();
 		m_loginDialog->accept();
-		m_ui->placeholderLabel->setText(tr("Signed in as %1").arg(m_loggedInUser));
-		updateAccountActions();
+		m_statusLabel->setText(tr("Signed in as %1 (%2:%3)")
+			.arg(m_loggedInUser)
+			.arg(m_settingsDialog->getHost())
+			.arg(m_settingsDialog->getPort()));
+		updateUiState();
 	});
 
 	connect(m_networkClient.get(), &NetworkClient::kicked, this, [this](const Games::KickedMsg& msg)
 	{
-		QMessageBox::warning(
-			this,
-			tr("Disconnected"),
-			QString::fromUtf8(msg.reason.c_str()));
+		QMessageBox::warning(this, tr("Disconnected"), QString::fromUtf8(msg.reason.c_str()));
 	});
 
 	connect(m_networkClient.get(), &NetworkClient::changePasswordResultReceived, this,
@@ -193,15 +205,128 @@ MainWindow::MainWindow(QWidget* parent)
 			QMessageBox::information(this, tr("Password Changed"), tr("Your password has been updated."));
 		});
 
+	connect(m_networkClient.get(), &NetworkClient::catalogReceived, this, [this](const Games::CatalogMsg& msg)
+	{
+		m_catalog = msg.entries;
+		m_lobbyModel->setCatalog(m_catalog);
+		m_createRoomDialog->setCatalog(m_catalog);
+		updateUiState();
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::roomListReceived, this, [this](const Games::RoomListMsg& msg)
+	{
+		m_lobbyModel->setRooms(msg.rooms);
+		updateUiState();
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::roomUpdated, this, [this](const Games::RoomSummary& summary)
+	{
+		m_lobbyModel->upsertRoom(summary);
+		updateUiState();
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::roomRemoved, this, [this](const Games::RoomRemovedMsg& msg)
+	{
+		m_lobbyModel->removeRoom(msg.roomId);
+		updateUiState();
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::roomInfoReceived, this, [this](const Games::RoomInfoMsg& msg)
+	{
+		m_lobbyModel->upsertRoom(msg.summary);
+		if (msg.isSpectator)
+			m_statusLabel->setText(tr("Spectating room #%1").arg(msg.summary.roomId));
+		else
+			m_statusLabel->setText(tr("In room #%1 (seat %2)").arg(msg.summary.roomId).arg(msg.assignedSeat + 1));
+		updateUiState();
+	});
+
+	connect(m_networkClient.get(), &NetworkClient::roomErrorReceived, this, [this](const Games::RoomErrorMsg& msg)
+	{
+		QMessageBox::warning(this, tr("Lobby Error"), QString::fromUtf8(msg.errorMessage.c_str()));
+	});
+
 	const QDir appDir(QCoreApplication::applicationDirPath());
 	m_settingsFilePath = appDir.filePath("GamesClient.ini");
 	m_caCertFilePath = appDir.filePath("config/ca.crt");
 	m_settingsDialog->loadSettings(m_settingsFilePath);
 	applyTheme(m_settingsDialog->getTheme());
-	updateAccountActions();
+	updateUiState();
 
 	if (m_settingsDialog->getConnectOnStart())
 		openLoginDialog();
+}
+
+MainWindow::~MainWindow()
+{
+	if (m_networkClient)
+	{
+		m_networkClient->disconnect(this);
+		m_networkClient->disconnectFromServer(false);
+	}
+}
+
+void MainWindow::setupLobbyUi()
+{
+	if (m_ui->placeholderLabel)
+		m_ui->placeholderLabel->hide();
+
+	auto* rootLayout = qobject_cast<QVBoxLayout*>(m_ui->centralwidget->layout());
+	if (!rootLayout)
+		rootLayout = new QVBoxLayout(m_ui->centralwidget);
+
+	auto* topBar = new QHBoxLayout();
+	m_connectionIconLabel = new QLabel(this);
+	m_connectionIconLabel->setFixedSize(16, 16);
+	m_connectionIconLabel->setAlignment(Qt::AlignCenter);
+	m_statusLabel = new QLabel(tr("Not connected."), this);
+	topBar->addWidget(m_connectionIconLabel);
+	topBar->addWidget(m_statusLabel, 1);
+
+	m_createButton = new QPushButton(tr("Create Game"), this);
+	m_joinButton = new QPushButton(tr("Join"), this);
+	m_spectateButton = new QPushButton(tr("Spectate"), this);
+	m_leaveButton = new QPushButton(tr("Leave"), this);
+	m_refreshButton = new QPushButton(tr("Refresh"), this);
+
+	topBar->addWidget(m_createButton);
+	topBar->addWidget(m_joinButton);
+	topBar->addWidget(m_spectateButton);
+	topBar->addWidget(m_leaveButton);
+	topBar->addWidget(m_refreshButton);
+	rootLayout->addLayout(topBar);
+
+	m_roomTable = new QTableView(this);
+	m_roomTable->setModel(m_lobbyModel.get());
+	m_roomTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+	m_roomTable->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_roomTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+	m_roomTable->setAlternatingRowColors(true);
+	m_roomTable->verticalHeader()->hide();
+	m_roomTable->horizontalHeader()->setStretchLastSection(true);
+	m_roomTable->horizontalHeader()->setSectionResizeMode(LobbyModel::ColPlayers, QHeaderView::Stretch);
+	rootLayout->addWidget(m_roomTable, 1);
+
+	connect(m_createButton, &QPushButton::clicked, this, &MainWindow::openCreateRoomDialog);
+	connect(m_joinButton, &QPushButton::clicked, this, &MainWindow::joinSelectedRoom);
+	connect(m_spectateButton, &QPushButton::clicked, this, &MainWindow::spectateSelectedRoom);
+	connect(m_leaveButton, &QPushButton::clicked, this, &MainWindow::leaveSelectedRoom);
+	connect(m_refreshButton, &QPushButton::clicked, this, [this]()
+	{
+		m_networkClient->requestRoomList();
+	});
+	connect(m_roomTable->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+		[this](const QItemSelection&, const QItemSelection&) { updateUiState(); });
+	connect(m_roomTable, &QTableView::doubleClicked, this, [this](const QModelIndex&)
+	{
+		if (const auto* room = selectedRoom())
+		{
+			if (room->status == Games::RoomStatus::Waiting)
+				joinSelectedRoom();
+			else
+				spectateSelectedRoom();
+		}
+	});
 }
 
 void MainWindow::submitAuthRequest(const Games::AuthRequestMsg& req)
@@ -214,7 +339,7 @@ void MainWindow::submitAuthRequest(const Games::AuthRequestMsg& req)
 	}
 
 	m_pendingAuthRequest = req;
-	m_ui->placeholderLabel->setText(tr("Connecting to %1:%2...")
+	m_statusLabel->setText(tr("Connecting to %1:%2...")
 		.arg(m_settingsDialog->getHost())
 		.arg(m_settingsDialog->getPort()));
 
@@ -225,7 +350,7 @@ void MainWindow::submitAuthRequest(const Games::AuthRequestMsg& req)
 	{
 		m_pendingAuthRequest.reset();
 	}
-	updateAccountActions();
+	updateUiState();
 }
 
 void MainWindow::openLoginDialog()
@@ -238,17 +363,94 @@ void MainWindow::openLoginDialog()
 	m_loginDialog->showError(QString());
 	m_loginDialog->setBusy(false);
 	m_loginDialog->setRememberedUsername(rememberedUser, remember);
+	m_loginDialog->adjustSize();
 	m_loginDialog->open();
 }
 
-void MainWindow::updateAccountActions()
+void MainWindow::openCreateRoomDialog()
+{
+	if (m_catalog.empty())
+	{
+		m_networkClient->requestCatalog();
+
+		return;
+	}
+
+	m_createRoomDialog->adjustSize();
+	if (m_createRoomDialog->exec() == QDialog::Accepted)
+		m_networkClient->createRoom(m_createRoomDialog->buildRequest());
+}
+
+void MainWindow::joinSelectedRoom()
+{
+	if (const auto* room = selectedRoom())
+		m_networkClient->joinRoom(room->roomId);
+}
+
+void MainWindow::spectateSelectedRoom()
+{
+	if (const auto* room = selectedRoom())
+		m_networkClient->spectateRoom(room->roomId);
+}
+
+void MainWindow::leaveSelectedRoom()
+{
+	if (const auto* room = selectedRoom())
+		m_networkClient->leaveRoom(room->roomId);
+}
+
+const Games::RoomSummary* MainWindow::selectedRoom() const
+{
+	if (!m_roomTable || !m_roomTable->selectionModel())
+		return nullptr;
+
+	const auto rows = m_roomTable->selectionModel()->selectedRows();
+	if (rows.isEmpty())
+		return nullptr;
+
+	return m_lobbyModel->roomAt(rows.first().row());
+}
+
+void MainWindow::updateUiState()
 {
 	const bool connected = m_networkClient->isConnected();
 	const bool loggedIn = connected && !m_loggedInUser.isEmpty();
 
+	if (m_connectionIconLabel)
+	{
+		const QIcon icon(connected ? ":/icons/status-connected.svg" : ":/icons/status-disconnected.svg");
+		m_connectionIconLabel->setPixmap(icon.pixmap(16, 16));
+		if (loggedIn)
+		{
+			m_connectionIconLabel->setToolTip(tr("Connected to %1:%2 as %3")
+				.arg(m_settingsDialog->getHost())
+				.arg(m_settingsDialog->getPort())
+				.arg(m_loggedInUser));
+		}
+		else if (connected)
+		{
+			m_connectionIconLabel->setToolTip(tr("Connected to %1:%2 (not signed in)")
+				.arg(m_settingsDialog->getHost())
+				.arg(m_settingsDialog->getPort()));
+		}
+		else
+		{
+			m_connectionIconLabel->setToolTip(tr("Disconnected"));
+		}
+	}
+
 	m_actionConnect->setEnabled(!connected);
 	m_actionDisconnect->setEnabled(connected);
 	m_actionChangePassword->setEnabled(loggedIn);
+
+	m_createButton->setEnabled(loggedIn && !m_catalog.empty());
+	m_refreshButton->setEnabled(loggedIn);
+
+	const auto* room = selectedRoom();
+	const bool hasSelection = loggedIn && (room != nullptr);
+	m_joinButton->setEnabled(hasSelection && room->status == Games::RoomStatus::Waiting);
+	m_spectateButton->setEnabled(hasSelection);
+	m_leaveButton->setEnabled(hasSelection);
 }
 
 void MainWindow::saveRememberedUsername(const QString& username, bool remember)

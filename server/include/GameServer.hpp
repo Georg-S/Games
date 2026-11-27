@@ -12,6 +12,7 @@
 
 #include "Accounts/AccountService.hpp"
 #include "Accounts/UserRepository.hpp"
+#include "Lobby/RoomManager.hpp"
 #include "Protocol.hpp"
 #include "TCPServer.hpp"
 
@@ -40,6 +41,12 @@ private:
 	void handleConnectionClosed(uint32_t clientId);
 	void handleAuthentication(uint32_t clientId, net::DataBuffer& body);
 	void handleChangePassword(uint32_t clientId, net::DataBuffer& body);
+	void handleCreateRoom(uint32_t clientId, net::DataBuffer& body);
+	void handleJoinRoom(uint32_t clientId, net::DataBuffer& body);
+	void handleSpectate(uint32_t clientId, net::DataBuffer& body);
+	void handleLeaveRoom(uint32_t clientId, net::DataBuffer& body);
+	void applyRoomActionResult(uint32_t clientId, uint32_t fallbackRoomId, const RoomActionResult& res);
+	void broadcastToAuthenticated(std::shared_ptr<net::Message> msg);
 	void tick(std::chrono::steady_clock::time_point now);
 
 	static constexpr auto kTickInterval = std::chrono::milliseconds(50);
@@ -49,6 +56,7 @@ private:
 	net::TCPServer m_tcpServer;
 	FileUserRepository m_userRepository;
 	AccountService m_accountService;
+	RoomManager m_roomManager;
 	std::unordered_map<uint32_t, std::string> m_sessionToUser;
 	std::unordered_map<std::string, uint32_t> m_userToSession; // keyed by normalized lowercase username
 	std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> m_authCooldownUntil;

@@ -47,6 +47,8 @@ ChangePasswordDialog::ChangePasswordDialog(QWidget* parent)
 	connect(m_submitButton, &QPushButton::clicked, this, &ChangePasswordDialog::submit);
 	connect(m_confirmEdit, &QLineEdit::returnPressed, this, &ChangePasswordDialog::submit);
 	connect(cancelButton, &QPushButton::clicked, this, &QDialog::reject);
+
+	adjustSize();
 }
 
 void ChangePasswordDialog::setBusy(bool busy)

@@ -79,6 +79,8 @@ LoginDialog::LoginDialog(QWidget* parent)
 	{
 		m_errorLabel->hide();
 	});
+
+	adjustSize();
 }
 
 void LoginDialog::setRememberedUsername(const QString& username, bool remember)

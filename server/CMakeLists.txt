@@ -2,6 +2,7 @@
 set(SERVER_LIB_HEADERS
     include/Accounts/AccountService.hpp
     include/Accounts/UserRepository.hpp
+    include/Lobby/RoomManager.hpp
     include/GameServer.hpp
     include/ServerConfig.hpp
 )
@@ -9,6 +10,7 @@ set(SERVER_LIB_HEADERS
 set(SERVER_LIB_SOURCES
     src/Accounts/AccountService.cpp
     src/Accounts/UserRepository.cpp
+    src/Lobby/RoomManager.cpp
     src/GameServer.cpp
     src/ServerConfig.cpp
 )
@@ -41,6 +43,7 @@ install(TARGETS GamesServer
 if(GAMES_BUILD_TESTS)
     add_executable(ServerTest
         tests/AccountTests.cpp
+        tests/LobbyTests.cpp
     )
     target_link_libraries(ServerTest PRIVATE GamesServerLib doctest::doctest)
     set_target_properties(ServerTest PROPERTIES FOLDER "Tests")

@@ -14,7 +14,7 @@ NetworkClient::NetworkClient(QObject* parent)
 
 NetworkClient::~NetworkClient()
 {
-	disconnectFromServer();
+	disconnectFromServer(false);
 }
 
 bool NetworkClient::connectToServer(const QString& host, uint16_t port, const QString& caCertPath)
@@ -40,7 +40,7 @@ bool NetworkClient::connectToServer(const QString& host, uint16_t port, const QS
 	}
 }
 
-void NetworkClient::disconnectFromServer()
+void NetworkClient::disconnectFromServer(bool emitSignal)
 {
 	m_pollTimer.stop();
 	if (m_client)
@@ -52,7 +52,8 @@ void NetworkClient::disconnectFromServer()
 	if (m_connected)
 	{
 		m_connected = false;
-		emit disconnected();
+		if (emitSignal)
+			emit disconnected();
 	}
 }
 
