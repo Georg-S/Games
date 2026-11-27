@@ -1,9 +1,11 @@
 # Qt-free server application. Deliberately no Qt here.
 set(HEADERS
+    include/GameServer.hpp
     include/ServerConfig.hpp
 )
 
 set(SOURCES
+    src/GameServer.cpp
     src/main.cpp
     src/ServerConfig.cpp
 )

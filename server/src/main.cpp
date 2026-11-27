@@ -10,11 +10,9 @@
 #include <windows.h>
 #endif
 
+#include "GameServer.hpp"
 #include "Protocol.hpp"
 #include "ServerConfig.hpp"
-#include "TCPServer.hpp"
-
-static constexpr uint32_t kAuthMaxBodySize = 4096;
 
 static std::filesystem::path getExecutableDirectory()
 {
@@ -52,7 +50,7 @@ int main()
 			configDir / "server.key"
 		};
 
-		net::TCPServer server(serverConfig.bindAddress, serverConfig.port, kAuthMaxBodySize, tlsConfig);
+		GameServer server(serverConfig.bindAddress, serverConfig.port, tlsConfig);
 		server.start();
 		std::cout << "Listening with TLS on "
 			<< serverConfig.bindAddress << ":" << serverConfig.port

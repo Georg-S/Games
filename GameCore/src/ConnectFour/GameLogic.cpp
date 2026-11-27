@@ -4,25 +4,22 @@
 
 namespace GameCore::cn4
 {
-	namespace
+	static void setPieces(std::string& str, uint64_t pieces, char pieceChar)
 	{
-		void setPieces(std::string& str, uint64_t pieces, char pieceChar)
+		while (pieces)
 		{
-			while (pieces)
-			{
-				const int index = GameCore::lowestBitIndex(pieces);
-				str[index] = pieceChar;
-				GameCore::resetLowestBit(pieces);
-			}
+			const int index = GameCore::lowestBitIndex(pieces);
+			str[index] = pieceChar;
+			GameCore::resetLowestBit(pieces);
 		}
+	}
 
-		bool fourInARow(uint64_t pieces, int oneShiftValue, uint64_t maskAfterFirstShift)
-		{
-			const uint64_t buf = pieces & (pieces << (2 * oneShiftValue)) & maskAfterFirstShift;
+	static bool fourInARow(uint64_t pieces, int oneShiftValue, uint64_t maskAfterFirstShift)
+	{
+		const uint64_t buf = pieces & (pieces << (2 * oneShiftValue)) & maskAfterFirstShift;
 
-			return (buf & (buf << oneShiftValue)) != 0;
-		}
-	} // namespace
+		return (buf & (buf << oneShiftValue)) != 0;
+	}
 
 	Board::Board(const std::string& str)
 	{

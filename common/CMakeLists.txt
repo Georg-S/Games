@@ -1,4 +1,5 @@
 add_library(GamesCommon STATIC
+    include/Protocol.hpp
     src/Protocol.cpp
 )
 
@@ -18,3 +19,12 @@ install(TARGETS GamesCommon
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+if(GAMES_BUILD_TESTS)
+    add_executable(ProtocolTest
+        tests/ProtocolTests.cpp
+    )
+    target_link_libraries(ProtocolTest PRIVATE GamesCommon doctest::doctest)
+    set_target_properties(ProtocolTest PROPERTIES FOLDER "Tests")
+    doctest_discover_tests(ProtocolTest TEST_PREFIX "Protocol.")
+endif()

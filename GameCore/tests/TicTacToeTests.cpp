@@ -7,17 +7,14 @@
 
 using namespace GameCore;
 
-namespace
+static bool playCell(IGame& game, int seat, uint8_t cell)
 {
-	bool playCell(IGame& game, int seat, uint8_t cell)
-	{
-		BinaryWriter writer;
-		TicTacToeAction{ cell }.write(writer);
-		BinaryReader reader(writer.data());
+	BinaryWriter writer;
+	TicTacToeAction{ cell }.write(writer);
+	BinaryReader reader(writer.data());
 
-		return game.applyAction(seat, reader);
-	}
-} // namespace
+	return game.applyAction(seat, reader);
+}
 
 TEST_CASE("TicTacToe detects horizontal, vertical, and diagonal wins")
 {

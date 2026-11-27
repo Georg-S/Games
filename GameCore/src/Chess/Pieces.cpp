@@ -8,22 +8,19 @@
 
 namespace GameCore::chess
 {
-	namespace
+	static void resetCastlingPossibilityForColor(Board* board, PieceColor color)
 	{
-		void resetCastlingPossibilityForColor(Board* board, PieceColor color)
+		Position rookPos1 = { 7, 7 };
+		Position rookPos2 = { 0, 7 };
+		if (color == PieceColor::BLACK)
 		{
-			Position rookPos1 = { 7, 7 };
-			Position rookPos2 = { 0, 7 };
-			if (color == PieceColor::BLACK)
-			{
-				rookPos1 = { 0, 0 };
-				rookPos2 = { 7, 0 };
-			}
-
-			board->resetCastlingPossibility(rookPos1);
-			board->resetCastlingPossibility(rookPos2);
+			rookPos1 = { 0, 0 };
+			rookPos2 = { 7, 0 };
 		}
-	} // namespace
+
+		board->resetCastlingPossibility(rookPos1);
+		board->resetCastlingPossibility(rookPos2);
+	}
 
 	// --- Piece ---
 

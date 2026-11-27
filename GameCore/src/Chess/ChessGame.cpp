@@ -4,52 +4,49 @@
 
 namespace GameCore
 {
-	namespace
+	static bool isFogMoveLegal(const chess::Board& board, const chess::Move& move, chess::PieceColor color)
 	{
-		bool isFogMoveLegal(const chess::Board& board, const chess::Move& move, chess::PieceColor color)
-		{
-			if (!chess::isMoveInBoardRange(move) || move.from == move.to)
-				return false;
+		if (!chess::isMoveInBoardRange(move) || move.from == move.to)
+			return false;
 
-			const chess::Piece* piece = board[move.from];
-			if (!piece || piece->getColor() != color)
-				return false;
+		const chess::Piece* piece = board[move.from];
+		if (!piece || piece->getColor() != color)
+			return false;
 
-			if (board.hasSameColor(color, move.to))
-				return false;
+		if (board.hasSameColor(color, move.to))
+			return false;
 
-			if (piece->movePossible(board, move))
-				return true;
+		if (piece->movePossible(board, move))
+			return true;
 
-			// In Fog of War, castling does not check for check
-			return chess::isCastlingPossible(board, move, false);
-		}
+		// In Fog of War, castling does not check for check
+		return chess::isCastlingPossible(board, move, false);
+	}
 
-		bool isSwapMovePossibleStatic(const chess::Board& board, const chess::Move& move, chess::PieceColor color)
-		{
-			if (!chess::isMoveInBoardRange(move) || move.from == move.to)
-				return false;
+	static bool isSwapMovePossibleStatic(const chess::Board& board, const chess::Move& move, chess::PieceColor color)
+	{
+		if (!chess::isMoveInBoardRange(move) || move.from == move.to)
+			return false;
 
-			const chess::Piece* fromPiece = board[move.from];
-			const chess::Piece* toPiece = board[move.to];
-			if (!fromPiece || !toPiece)
-				return false;
+		const chess::Piece* fromPiece = board[move.from];
+		const chess::Piece* toPiece = board[move.to];
+		if (!fromPiece || !toPiece)
+			return false;
 
-			if (fromPiece->getColor() != color || toPiece->getColor() != color)
-				return false;
+		if (fromPiece->getColor() != color || toPiece->getColor() != color)
+			return false;
 
-			chess::Board copyBoard = board.getDeepCopy();
-			copyBoard.swapPieces(move);
+		chess::Board copyBoard = board.getDeepCopy();
+		copyBoard.swapPieces(move);
 
-			return !chess::isCheck(copyBoard, color);
-		}
+		return !chess::isCheck(copyBoard, color);
+	}
 
-		void moveBomb(std::array<std::array<bool, chess::kBoardHeight>, chess::kBoardWidth>& bombs, const chess::Move& move)
-		{
-			bombs[move.to.x][move.to.y] = bombs[move.from.x][move.from.y];
-			bombs[move.from.x][move.from.y] = false;
-		}
-	} // namespace
+	static void moveBomb(std::array<std::array<bool, chess::kBoardHeight>, chess::kBoardWidth>& bombs, const chess::Move& move)
+	{
+		bombs[move.to.x][move.to.y] = bombs[move.from.x][move.from.y];
+		bombs[move.from.x][move.from.y] = false;
+	}
 
 	// --- ChessAction ---
 

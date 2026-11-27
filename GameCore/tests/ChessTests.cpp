@@ -8,73 +8,70 @@
 
 using namespace GameCore;
 
-namespace
+static bool apply(IGame& game, int seat, const ChessAction& act)
 {
-	bool apply(IGame& game, int seat, const ChessAction& act)
+	BinaryWriter writer;
+	act.write(writer);
+	BinaryReader reader(writer.data());
+
+	return game.applyAction(seat, reader);
+}
+
+static ChessView readView(const IGame& game, Perspective who)
+{
+	BinaryWriter writer;
+	game.writeView(who, writer);
+	BinaryReader reader(writer.data());
+
+	ChessView view;
+	REQUIRE(ChessView::read(reader, view));
+	CHECK(reader.atEnd());
+
+	return view;
+}
+
+static chess::Position sq(const std::string& algebraic)
+{
+	const auto pos = chess::toPositionFromChessString(algebraic);
+	REQUIRE(pos.has_value());
+
+	return *pos;
+}
+
+static bool moveSq(IGame& game, int seat, const std::string& from, const std::string& to, char promo = '\0')
+{
+	const auto f = sq(from);
+	const auto t = sq(to);
+
+	return apply(game, seat, ChessAction::makeMove(f.x, f.y, t.x, t.y, promo));
+}
+
+static bool swapSq(IGame& game, int seat, const std::string& from, const std::string& to, char promo = '\0')
+{
+	const auto f = sq(from);
+	const auto t = sq(to);
+
+	return apply(game, seat, ChessAction::makeSwap(f.x, f.y, t.x, t.y, promo));
+}
+
+static void setupDefaultBombs(ChessGame& game)
+{
+	// White places 3 bombs on e2, d2, c2
+	for (const char* s : { "e2", "d2", "c2" })
 	{
-		BinaryWriter writer;
-		act.write(writer);
-		BinaryReader reader(writer.data());
-
-		return game.applyAction(seat, reader);
+		const auto p = sq(s);
+		REQUIRE(apply(game, 0, ChessAction::placeBomb(p.x, p.y)));
 	}
+	REQUIRE(apply(game, 0, ChessAction::confirmSetup()));
 
-	ChessView readView(const IGame& game, Perspective who)
+	// Black places 3 bombs on e7, d7, c7
+	for (const char* s : { "e7", "d7", "c7" })
 	{
-		BinaryWriter writer;
-		game.writeView(who, writer);
-		BinaryReader reader(writer.data());
-
-		ChessView view;
-		REQUIRE(ChessView::read(reader, view));
-		CHECK(reader.atEnd());
-
-		return view;
+		const auto p = sq(s);
+		REQUIRE(apply(game, 1, ChessAction::placeBomb(p.x, p.y)));
 	}
-
-	chess::Position sq(const std::string& algebraic)
-	{
-		const auto pos = chess::toPositionFromChessString(algebraic);
-		REQUIRE(pos.has_value());
-
-		return *pos;
-	}
-
-	bool moveSq(IGame& game, int seat, const std::string& from, const std::string& to, char promo = '\0')
-	{
-		const auto f = sq(from);
-		const auto t = sq(to);
-
-		return apply(game, seat, ChessAction::makeMove(f.x, f.y, t.x, t.y, promo));
-	}
-
-	bool swapSq(IGame& game, int seat, const std::string& from, const std::string& to, char promo = '\0')
-	{
-		const auto f = sq(from);
-		const auto t = sq(to);
-
-		return apply(game, seat, ChessAction::makeSwap(f.x, f.y, t.x, t.y, promo));
-	}
-
-	void setupDefaultBombs(ChessGame& game)
-	{
-		// White places 3 bombs on e2, d2, c2
-		for (const char* s : { "e2", "d2", "c2" })
-		{
-			const auto p = sq(s);
-			REQUIRE(apply(game, 0, ChessAction::placeBomb(p.x, p.y)));
-		}
-		REQUIRE(apply(game, 0, ChessAction::confirmSetup()));
-
-		// Black places 3 bombs on e7, d7, c7
-		for (const char* s : { "e7", "d7", "c7" })
-		{
-			const auto p = sq(s);
-			REQUIRE(apply(game, 1, ChessAction::placeBomb(p.x, p.y)));
-		}
-		REQUIRE(apply(game, 1, ChessAction::confirmSetup()));
-	}
-} // namespace
+	REQUIRE(apply(game, 1, ChessAction::confirmSetup()));
+}
 
 TEST_CASE("Chess Board FEN round-trip preserves pieces, castling, and en passant")
 {

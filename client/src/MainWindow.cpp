@@ -37,9 +37,46 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_ui(std::make_un
 	});
 
 	m_settingsDialog = std::make_unique<SettingsDialog>(this);
+	m_networkClient = std::make_unique<NetworkClient>(this);
+
+	connect(m_networkClient.get(), &NetworkClient::connected, this, [this]()
+	{
+		m_ui->placeholderLabel->setText(tr("Connected to %1:%2")
+			.arg(m_settingsDialog->getHost())
+			.arg(m_settingsDialog->getPort()));
+	});
+	connect(m_networkClient.get(), &NetworkClient::disconnected, this, [this]()
+	{
+		m_ui->placeholderLabel->setText(tr("Disconnected from server."));
+	});
+	connect(m_networkClient.get(), &NetworkClient::connectionFailed, this, [this]()
+	{
+		m_ui->placeholderLabel->setText(tr("Unable to connect to %1:%2.")
+			.arg(m_settingsDialog->getHost())
+			.arg(m_settingsDialog->getPort()));
+	});
+	connect(m_networkClient.get(), &NetworkClient::errorOccurred, this, [this](const QString& err)
+	{
+		m_ui->placeholderLabel->setText(tr("Connection error: %1").arg(err));
+	});
+
 	const QDir appDir(QCoreApplication::applicationDirPath());
 	m_settingsFilePath = appDir.filePath("GamesClient.ini");
 	m_caCertFilePath = appDir.filePath("config/ca.crt");
 	m_settingsDialog->loadSettings(m_settingsFilePath);
 	applyTheme(m_settingsDialog->getTheme());
+
+	if (m_settingsDialog->getConnectOnStart())
+		connectUsingSettings();
+}
+
+void MainWindow::connectUsingSettings()
+{
+	m_ui->placeholderLabel->setText(tr("Connecting to %1:%2...")
+		.arg(m_settingsDialog->getHost())
+		.arg(m_settingsDialog->getPort()));
+	m_networkClient->connectToServer(
+		m_settingsDialog->getHost(),
+		static_cast<uint16_t>(m_settingsDialog->getPort()),
+		m_caCertFilePath);
 }

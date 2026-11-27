@@ -5,59 +5,56 @@
 
 namespace GameCore::cn4
 {
-	namespace
+	static int getCountOfPossibleConnectFours(
+		uint64_t pieces,
+		int countConnected,
+		int shiftValue,
+		uint64_t occupied,
+		uint64_t additionalMask)
 	{
-		int getCountOfPossibleConnectFours(
-			uint64_t pieces,
-			int countConnected,
-			int shiftValue,
-			uint64_t occupied,
-			uint64_t additionalMask)
+		int connectedShifts = countConnected - 1;
+		int occupationShifts = 4 - countConnected;
+
+		uint64_t buf = pieces;
+		while (connectedShifts--)
 		{
-			int connectedShifts = countConnected - 1;
-			int occupationShifts = 4 - countConnected;
-
-			uint64_t buf = pieces;
-			while (connectedShifts--)
-			{
-				buf &= pieces & (pieces << shiftValue);
-				buf &= (buf << shiftValue);
-				buf &= additionalMask;
-			}
-
-			const uint64_t invertedOccupied = ~occupied;
-			while (occupationShifts--)
-			{
-				buf = (buf << shiftValue) & invertedOccupied;
-				buf &= additionalMask;
-			}
-
-			int count = 0;
-			while (buf)
-			{
-				GameCore::resetLowestBit(buf);
-				++count;
-			}
-
-			return count;
+			buf &= pieces & (pieces << shiftValue);
+			buf &= (buf << shiftValue);
+			buf &= additionalMask;
 		}
 
-		int getScore(const Board& board, int shift, uint64_t additionalMask)
+		const uint64_t invertedOccupied = ~occupied;
+		while (occupationShifts--)
 		{
-			constexpr int kThreeConnectedWeight = 3;
-			constexpr int kTwoConnectedWeight = 2;
-
-			const int yellowThree = getCountOfPossibleConnectFours(board.yellowPieces(), 3, shift, board.occupied(), additionalMask);
-			const int redThree = getCountOfPossibleConnectFours(board.redPieces(), 3, shift, board.occupied(), additionalMask);
-			const int yellowTwo = getCountOfPossibleConnectFours(board.yellowPieces(), 2, shift, board.occupied(), additionalMask);
-			const int redTwo = getCountOfPossibleConnectFours(board.redPieces(), 2, shift, board.occupied(), additionalMask);
-
-			const int yellowScore = (kThreeConnectedWeight * yellowThree) + (kTwoConnectedWeight * yellowTwo);
-			const int redScore = (kThreeConnectedWeight * redThree) + (kTwoConnectedWeight * redTwo);
-
-			return yellowScore - redScore;
+			buf = (buf << shiftValue) & invertedOccupied;
+			buf &= additionalMask;
 		}
-	} // namespace
+
+		int count = 0;
+		while (buf)
+		{
+			GameCore::resetLowestBit(buf);
+			++count;
+		}
+
+		return count;
+	}
+
+	static int getScore(const Board& board, int shift, uint64_t additionalMask)
+	{
+		constexpr int kThreeConnectedWeight = 3;
+		constexpr int kTwoConnectedWeight = 2;
+
+		const int yellowThree = getCountOfPossibleConnectFours(board.yellowPieces(), 3, shift, board.occupied(), additionalMask);
+		const int redThree = getCountOfPossibleConnectFours(board.redPieces(), 3, shift, board.occupied(), additionalMask);
+		const int yellowTwo = getCountOfPossibleConnectFours(board.yellowPieces(), 2, shift, board.occupied(), additionalMask);
+		const int redTwo = getCountOfPossibleConnectFours(board.redPieces(), 2, shift, board.occupied(), additionalMask);
+
+		const int yellowScore = (kThreeConnectedWeight * yellowThree) + (kTwoConnectedWeight * yellowTwo);
+		const int redScore = (kThreeConnectedWeight * redThree) + (kTwoConnectedWeight * redTwo);
+
+		return yellowScore - redScore;
+	}
 
 	NegaMaxAi::NegaMaxAi(int depth)
 		: m_depth(depth)

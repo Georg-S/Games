@@ -7,17 +7,14 @@
 
 using namespace GameCore;
 
-namespace
+static bool dropColumn(IGame& game, int seat, uint8_t column)
 {
-	bool dropColumn(IGame& game, int seat, uint8_t column)
-	{
-		BinaryWriter writer;
-		ConnectFourAction{ column }.write(writer);
-		BinaryReader reader(writer.data());
+	BinaryWriter writer;
+	ConnectFourAction{ column }.write(writer);
+	BinaryReader reader(writer.data());
 
-		return game.applyAction(seat, reader);
-	}
-} // namespace
+	return game.applyAction(seat, reader);
+}
 
 TEST_CASE("ConnectFour detects vertical, horizontal, and diagonal wins")
 {

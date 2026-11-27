@@ -13,6 +13,7 @@ set(CMAKE_AUTORCC ON)
 set (HEADERS	"include/mainwindow.ui"
 				"include/settingsdialog.ui"
 				"include/MainWindow.hpp"
+				"include/NetworkClient.hpp"
 				"include/SettingsDialog.hpp"
 				"include/Theme.hpp")
 
@@ -22,6 +23,7 @@ set(QT_FILES "include/mainwindow.ui"
 
 set(SOURCES "src/main.cpp"
 			"src/MainWindow.cpp"
+			"src/NetworkClient.cpp"
 			"src/SettingsDialog.cpp"
 			"src/Theme.cpp"
 			"resources/resources.qrc")
