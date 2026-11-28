@@ -64,32 +64,38 @@ set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT G
 
 if(MSVC)
 	target_compile_options(GamesClient PRIVATE "/MP")
+	set_target_properties(GamesClient PROPERTIES
+		VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Qt6::Core>;%PATH%"
+	)
 endif()
 
-# Needed for the qt deploy
+# Install as standalone "Client" component (works on Windows, Linux, and macOS)
 install(TARGETS GamesClient
-    BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    BUNDLE DESTINATION . COMPONENT Client
+    RUNTIME DESTINATION . COMPONENT Client
 )
 
 # Public CA certificate shipped with the client so it can verify the server
 set(GAMES_CA_CERT "${CMAKE_SOURCE_DIR}/config/ca.crt")
+install(FILES "${GAMES_CA_CERT}"
+    DESTINATION "config"
+    COMPONENT Client
+    OPTIONAL
+)
 if(EXISTS "${GAMES_CA_CERT}")
     add_custom_command(TARGET GamesClient POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:GamesClient>/config"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GAMES_CA_CERT}" "$<TARGET_FILE_DIR:GamesClient>/config/ca.crt"
     )
-    install(FILES "${GAMES_CA_CERT}"
-        DESTINATION "${CMAKE_INSTALL_BINDIR}/config"
-    )
 else()
     message(STATUS "TLS CA certificate not found at ${GAMES_CA_CERT} (run Networking/tools/generate_certificates.ps1 or .sh to create it)")
 endif()
 
-if(WIN32 OR APPLE)
-    qt_generate_deploy_app_script(
-        TARGET GamesClient
-        OUTPUT_SCRIPT deploy_client_script
-        NO_UNSUPPORTED_PLATFORM_ERROR)
-    install(SCRIPT ${deploy_client_script})
-endif()
+# Deploy Qt runtime next to the executable at the package root (no extra bin/ subfolder)
+qt_generate_deploy_app_script(
+    TARGET GamesClient
+    OUTPUT_SCRIPT deploy_client_script
+    NO_UNSUPPORTED_PLATFORM_ERROR
+)
+install(CODE "set(QT_DEPLOY_BIN_DIR \".\")" COMPONENT Client)
+install(SCRIPT "${deploy_client_script}" COMPONENT Client)

@@ -39,7 +39,7 @@ if(MSVC)
 endif()
 
 install(TARGETS GamesServer
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    RUNTIME DESTINATION . COMPONENT Server
 )
 
 if(GAMES_BUILD_TESTS)
@@ -62,19 +62,22 @@ if(EXISTS "${GAMES_SERVER_CONFIG}")
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GAMES_SERVER_CONFIG}" "$<TARGET_FILE_DIR:GamesServer>/config/server.ini"
     )
     install(FILES "${GAMES_SERVER_CONFIG}"
-        DESTINATION "${CMAKE_INSTALL_BINDIR}/config"
+        DESTINATION "config"
+        COMPONENT Server
     )
 endif()
 
 # Public server certificate (server.key is secret and is NEVER copied or installed by CMake)
 set(GAMES_SERVER_CERT "${CMAKE_SOURCE_DIR}/config/server.crt")
+install(FILES "${GAMES_SERVER_CERT}"
+    DESTINATION "config"
+    COMPONENT Server
+    OPTIONAL
+)
 if(EXISTS "${GAMES_SERVER_CERT}")
     add_custom_command(TARGET GamesServer POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:GamesServer>/config"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GAMES_SERVER_CERT}" "$<TARGET_FILE_DIR:GamesServer>/config/server.crt"
-    )
-    install(FILES "${GAMES_SERVER_CERT}"
-        DESTINATION "${CMAKE_INSTALL_BINDIR}/config"
     )
 else()
     message(STATUS "TLS server certificate not found at ${GAMES_SERVER_CERT} (run Networking/tools/generate_certificates.ps1 or .sh to create it)")
