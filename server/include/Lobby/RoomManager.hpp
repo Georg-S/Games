@@ -1,11 +1,14 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "Bots/BotWorker.hpp"
@@ -83,6 +86,7 @@ struct LobbyRoom
 	std::optional<PendingRoomRequest> pendingRequest;
 	uint64_t stateGeneration = 0;
 	bool botJobInFlight = false;
+	std::map<int, std::chrono::steady_clock::time_point> disconnectedDeadlines;
 
 	Games::RoomSummary toSummary() const;
 };
@@ -92,9 +96,12 @@ class RoomManager
 {
 public:
 	static constexpr size_t kDefaultMaxRoomsPerUser = 3;
+	static constexpr std::chrono::seconds kDefaultDisconnectForfeitTimeout{ 60 };
 	static constexpr const char* kAiSeatLabel = "AI";
 
-	explicit RoomManager(size_t maxRoomsPerUser = kDefaultMaxRoomsPerUser);
+	explicit RoomManager(
+		size_t maxRoomsPerUser = kDefaultMaxRoomsPerUser,
+		std::chrono::seconds disconnectForfeitTimeout = kDefaultDisconnectForfeitTimeout);
 
 	static Games::CatalogMsg buildCatalogMessage();
 	Games::RoomListMsg buildRoomListMessage() const;
@@ -115,13 +122,27 @@ public:
 	/// Applies a completed BotResult if its stateGeneration still matches the room; stale results are discarded.
 	GameSessionResult applyBotAction(const BotResult& result);
 
-	/// Cleans up waiting rooms hosted by `username` and removes them from spectator lists on disconnect.
+	/// Cleans up waiting rooms/spectators and starts disconnect forfeit timers for active games.
 	struct DisconnectCleanup
 	{
 		std::vector<Games::RoomSummary> updatedRooms;
 		std::vector<uint32_t> removedRoomIds;
 	};
-	DisconnectCleanup handleUserDisconnected(const std::string& username);
+	DisconnectCleanup handleUserDisconnected(
+		const std::string& username,
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+
+	/// Active-room snapshots to resend to a user upon login/reconnection (clears any pending forfeit timer).
+	struct ReconnectSnapshot
+	{
+		std::vector<Games::RoomInfoMsg> rooms;
+		std::vector<Games::GameViewMsg> views;
+	};
+	ReconnectSnapshot handleUserReconnected(const std::string& username);
+
+	/// Checks all active rooms for expired disconnect forfeit deadlines and forfeits timed-out seats.
+	std::vector<GameSessionResult> checkDisconnectTimeouts(
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
 	size_t roomCount() const;
 
@@ -131,6 +152,10 @@ private:
 	int findUserSeat(const LobbyRoom& room, const std::string& userKey) const;
 	bool hasAnyHumanParticipant(const LobbyRoom& room) const;
 	bool hasHistoryForSeat(const LobbyRoom& room, int seat) const;
+	void indexUserInRoom(const std::string& userKey, uint32_t roomId);
+	void unindexUserFromRoom(const std::string& userKey, uint32_t roomId);
+	void unindexRoom(const LobbyRoom& room);
+	void clearDisconnectTimers(LobbyRoom& room);
 	void startGameInRoom(LobbyRoom& room);
 	std::vector<std::string> collectHumanParticipants(const LobbyRoom& room) const;
 	std::vector<TargetedGameView> buildAllParticipantViews(const LobbyRoom& room) const;
@@ -139,6 +164,9 @@ private:
 	static CompletedMatch buildCompletedMatch(const LobbyRoom& room, const GameCore::GameResult& result);
 
 	size_t m_maxRoomsPerUser = kDefaultMaxRoomsPerUser;
+	std::chrono::seconds m_disconnectForfeitTimeout = kDefaultDisconnectForfeitTimeout;
 	uint32_t m_nextRoomId = 1;
 	std::map<uint32_t, LobbyRoom> m_rooms;
+	std::unordered_map<std::string, std::unordered_set<uint32_t>> m_userRooms; // normalized userKey -> roomIds
+	std::unordered_set<uint32_t> m_roomsWithDisconnectTimers;
 };

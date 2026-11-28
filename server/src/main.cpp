@@ -52,7 +52,7 @@ int main()
 			configDir / "server.key"
 		};
 
-		GameServer server(serverConfig.bindAddress, serverConfig.port, dataDir, tlsConfig);
+		GameServer server(serverConfig, dataDir, tlsConfig);
 		server.start();
 		std::cout << "Listening with TLS on "
 			<< serverConfig.bindAddress << ":" << serverConfig.port

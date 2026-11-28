@@ -15,6 +15,7 @@
 #include "Bots/BotWorker.hpp"
 #include "Lobby/RoomManager.hpp"
 #include "Protocol.hpp"
+#include "ServerConfig.hpp"
 #include "Stats/StatsRepository.hpp"
 #include "TCPServer.hpp"
 
@@ -24,8 +25,7 @@ class GameServer
 {
 public:
 	GameServer(
-		std::string bindAddress,
-		uint16_t port,
+		const ServerConfig& config,
 		std::filesystem::path dataDir,
 		std::optional<net::TLSServerConfig> tlsConfig = std::nullopt);
 	~GameServer();

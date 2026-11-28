@@ -4,14 +4,16 @@
 #include <utility>
 
 GameServer::GameServer(
-	std::string bindAddress,
-	uint16_t port,
+	const ServerConfig& config,
 	std::filesystem::path dataDir,
 	std::optional<net::TLSServerConfig> tlsConfig)
-	: m_tcpServer(std::move(bindAddress), port, Games::kAuthMaxBodySize, std::move(tlsConfig))
+	: m_tcpServer(config.bindAddress, config.port, Games::kAuthMaxBodySize, std::move(tlsConfig))
 	, m_userRepository(dataDir / "users.dat")
 	, m_accountService(m_userRepository)
 	, m_statsRepository(dataDir / "stats.dat")
+	, m_roomManager(
+		RoomManager::kDefaultMaxRoomsPerUser,
+		std::chrono::seconds(config.disconnectForfeitSeconds))
 {
 	Games::configureServerMessageLimits(m_tcpServer);
 }
@@ -207,7 +209,7 @@ void GameServer::handleConnectionClosed(uint32_t clientId)
 
 		if (wasActiveSession)
 		{
-			const auto cleanup = m_roomManager.handleUserDisconnected(username);
+			const auto cleanup = m_roomManager.handleUserDisconnected(username, std::chrono::steady_clock::now());
 			for (const auto& summary : cleanup.updatedRooms)
 				broadcastToAuthenticated(Games::makeProtocolMessage(net::BROADCAST, Games::MsgType::RoomUpdated, summary));
 			for (uint32_t roomId : cleanup.removedRoomIds)
@@ -293,6 +295,13 @@ void GameServer::handleAuthentication(uint32_t clientId, net::DataBuffer& body)
 	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::AuthResult, res));
 	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::Catalog, RoomManager::buildCatalogMessage()));
 	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::RoomList, m_roomManager.buildRoomListMessage()));
+
+	// Re-sync any active rooms this user is seated in (reconnect or duplicate-login takeover)
+	const auto reconnect = m_roomManager.handleUserReconnected(op.canonicalUsername);
+	for (const auto& roomInfo : reconnect.rooms)
+		m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::RoomInfo, roomInfo));
+	for (const auto& view : reconnect.views)
+		m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::GameView, view));
 }
 
 void GameServer::handleChangePassword(uint32_t clientId, net::DataBuffer& body)
@@ -607,12 +616,18 @@ void GameServer::broadcastToAuthenticated(std::shared_ptr<net::Message> msg)
 	}
 }
 
-void GameServer::tick(std::chrono::steady_clock::time_point /*now*/)
+void GameServer::tick(std::chrono::steady_clock::time_point now)
 {
 	for (const auto& botResult : m_botWorker.pollResults())
 	{
 		const GameSessionResult res = m_roomManager.applyBotAction(botResult);
 		if (res.success)
 			applyGameSessionResult(0, botResult.roomId, res, false);
+	}
+
+	for (const auto& timeoutRes : m_roomManager.checkDisconnectTimeouts(now))
+	{
+		const uint32_t roomId = timeoutRes.gameOver.has_value() ? timeoutRes.gameOver->roomId : 0;
+		applyGameSessionResult(0, roomId, timeoutRes, false);
 	}
 }

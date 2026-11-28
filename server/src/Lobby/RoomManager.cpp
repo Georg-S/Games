@@ -21,8 +21,9 @@ Games::RoomSummary LobbyRoom::toSummary() const
 	return summary;
 }
 
-RoomManager::RoomManager(size_t maxRoomsPerUser)
+RoomManager::RoomManager(size_t maxRoomsPerUser, std::chrono::seconds disconnectForfeitTimeout)
 	: m_maxRoomsPerUser(maxRoomsPerUser)
+	, m_disconnectForfeitTimeout(disconnectForfeitTimeout)
 {
 }
 
@@ -113,6 +114,7 @@ RoomActionResult RoomManager::createRoom(const std::string& hostUsername, const 
 	const uint32_t roomId = room.roomId;
 	const Games::RoomSummary summary = room.toSummary();
 	auto [it, inserted] = m_rooms.emplace(roomId, std::move(room));
+	indexUserInRoom(userKey, roomId);
 
 	RoomActionResult res;
 	res.success = true;
@@ -159,6 +161,7 @@ RoomActionResult RoomManager::joinRoom(uint32_t roomId, const std::string& usern
 		return { false, "Room is already full." };
 
 	room.seats[openSeat] = username;
+	indexUserInRoom(userKey, roomId);
 
 	bool allFilled = true;
 	for (const auto& seat : room.seats)
@@ -196,6 +199,7 @@ RoomActionResult RoomManager::spectateRoom(uint32_t roomId, const std::string& u
 
 	room.spectators.insert(userKey);
 	room.spectatorPerspectives[userKey] = GameCore::Perspective::omniscient();
+	indexUserInRoom(userKey, roomId);
 
 	const Games::RoomSummary summary = room.toSummary();
 	RoomActionResult res;
@@ -225,6 +229,7 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 	if (room.spectators.erase(userKey) > 0)
 	{
 		room.spectatorPerspectives.erase(userKey);
+		unindexUserFromRoom(userKey, roomId);
 		RoomActionResult res;
 		res.success = true;
 		res.updatedSummary = room.toSummary();
@@ -245,6 +250,7 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 		room.game->forfeit(seat, GameCore::EndReason::Resign);
 		room.status = Games::RoomStatus::Finished;
 		room.pendingRequest.reset();
+		clearDisconnectTimers(room);
 		++room.stateGeneration;
 		room.botJobInFlight = false;
 		res.gameOver = buildGameOver(roomId, *room.game->result());
@@ -258,9 +264,11 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 		&& Games::toLower(room.hostUsername) == userKey;
 
 	room.seats[seat].clear();
+	unindexUserFromRoom(userKey, roomId);
 
 	if (hostLeavingBeforeStart || !hasAnyHumanParticipant(room))
 	{
+		unindexRoom(room);
 		m_rooms.erase(it);
 		res.removedRoomId = roomId;
 
@@ -317,6 +325,7 @@ GameSessionResult RoomManager::submitAction(
 	if (const auto gameResult = room.game->result(); gameResult.has_value())
 	{
 		room.status = Games::RoomStatus::Finished;
+		clearDisconnectTimers(room);
 		res.gameOver = buildGameOver(roomId, *gameResult);
 		res.completedMatch = buildCompletedMatch(room, *gameResult);
 		res.updatedSummary = room.toSummary();
@@ -343,6 +352,7 @@ GameSessionResult RoomManager::resign(uint32_t roomId, const std::string& userna
 
 	room.game->forfeit(seat, GameCore::EndReason::Resign);
 	room.status = Games::RoomStatus::Finished;
+	clearDisconnectTimers(room);
 	++room.stateGeneration;
 	room.botJobInFlight = false;
 
@@ -540,6 +550,7 @@ GameSessionResult RoomManager::respondToRequest(
 	{
 		room.game->agreeDraw();
 		room.status = Games::RoomStatus::Finished;
+		clearDisconnectTimers(room);
 		if (const auto gameResult = room.game->result(); gameResult.has_value())
 		{
 			res.gameOver = buildGameOver(roomId, *gameResult);
@@ -635,6 +646,7 @@ GameSessionResult RoomManager::applyBotAction(const BotResult& result)
 	if (const auto gameResult = room.game->result(); gameResult.has_value())
 	{
 		room.status = Games::RoomStatus::Finished;
+		clearDisconnectTimers(room);
 		res.gameOver = buildGameOver(result.roomId, *gameResult);
 		res.completedMatch = buildCompletedMatch(room, *gameResult);
 		res.updatedSummary = room.toSummary();
@@ -645,19 +657,35 @@ GameSessionResult RoomManager::applyBotAction(const BotResult& result)
 	return res;
 }
 
-RoomManager::DisconnectCleanup RoomManager::handleUserDisconnected(const std::string& username)
+RoomManager::DisconnectCleanup RoomManager::handleUserDisconnected(
+	const std::string& username,
+	std::chrono::steady_clock::time_point now)
 {
 	DisconnectCleanup cleanup;
 	const std::string userKey = Games::toLower(username);
 
-	for (auto it = m_rooms.begin(); it != m_rooms.end(); )
+	const auto userIt = m_userRooms.find(userKey);
+	if (userIt == m_userRooms.end())
+		return cleanup;
+
+	// Copy the user's room IDs since we may remove entries from m_userRooms / m_rooms
+	const std::vector<uint32_t> roomIds(userIt->second.begin(), userIt->second.end());
+	for (uint32_t roomId : roomIds)
 	{
+		const auto it = m_rooms.find(roomId);
+		if (it == m_rooms.end())
+		{
+			unindexUserFromRoom(userKey, roomId);
+			continue;
+		}
+
 		LobbyRoom& room = it->second;
 		bool changed = false;
 
 		if (room.spectators.erase(userKey) > 0)
 		{
 			room.spectatorPerspectives.erase(userKey);
+			unindexUserFromRoom(userKey, roomId);
 			changed = true;
 		}
 
@@ -666,22 +694,142 @@ RoomManager::DisconnectCleanup RoomManager::handleUserDisconnected(const std::st
 		{
 			const bool isHost = (Games::toLower(room.hostUsername) == userKey);
 			room.seats[seat].clear();
+			unindexUserFromRoom(userKey, roomId);
 			if (isHost || !hasAnyHumanParticipant(room))
 			{
 				cleanup.removedRoomIds.push_back(room.roomId);
-				it = m_rooms.erase(it);
+				unindexRoom(room);
+				m_rooms.erase(it);
 				continue;
 			}
 			changed = true;
 		}
+		else if (seat >= 0
+			&& room.status == Games::RoomStatus::Playing
+			&& room.game
+			&& !room.game->result().has_value())
+		{
+			room.disconnectedDeadlines[seat] = now + m_disconnectForfeitTimeout;
+			m_roomsWithDisconnectTimers.insert(room.roomId);
+		}
 
 		if (changed)
 			cleanup.updatedRooms.push_back(room.toSummary());
-
-		++it;
 	}
 
 	return cleanup;
+}
+
+RoomManager::ReconnectSnapshot RoomManager::handleUserReconnected(const std::string& username)
+{
+	ReconnectSnapshot snapshot;
+	const std::string userKey = Games::toLower(username);
+
+	const auto userIt = m_userRooms.find(userKey);
+	if (userIt == m_userRooms.end())
+		return snapshot;
+
+	for (uint32_t roomId : userIt->second)
+	{
+		const auto it = m_rooms.find(roomId);
+		if (it == m_rooms.end())
+			continue;
+
+		LobbyRoom& room = it->second;
+		if (room.status != Games::RoomStatus::Playing || !room.game)
+			continue;
+
+		const int seat = findUserSeat(room, userKey);
+		if (seat < 0)
+			continue;
+
+		room.disconnectedDeadlines.erase(seat);
+		if (room.disconnectedDeadlines.empty())
+			m_roomsWithDisconnectTimers.erase(room.roomId);
+
+		snapshot.rooms.push_back(Games::RoomInfoMsg{
+			room.toSummary(),
+			static_cast<int8_t>(seat),
+			false
+		});
+		snapshot.views.push_back(buildViewFor(room, GameCore::Perspective::seat(seat)));
+	}
+
+	return snapshot;
+}
+
+std::vector<GameSessionResult> RoomManager::checkDisconnectTimeouts(std::chrono::steady_clock::time_point now)
+{
+	std::vector<GameSessionResult> results;
+	if (m_roomsWithDisconnectTimers.empty())
+		return results;
+
+	const std::vector<uint32_t> candidateRooms(
+		m_roomsWithDisconnectTimers.begin(),
+		m_roomsWithDisconnectTimers.end());
+
+	for (uint32_t roomId : candidateRooms)
+	{
+		const auto it = m_rooms.find(roomId);
+		if (it == m_rooms.end())
+		{
+			m_roomsWithDisconnectTimers.erase(roomId);
+			continue;
+		}
+
+		LobbyRoom& room = it->second;
+		if (room.status != Games::RoomStatus::Playing || !room.game || room.game->result().has_value())
+		{
+			clearDisconnectTimers(room);
+			continue;
+		}
+
+		int timedOutSeat = -1;
+		for (const auto& [seat, deadline] : room.disconnectedDeadlines)
+		{
+			if (now >= deadline)
+			{
+				timedOutSeat = seat;
+				break;
+			}
+		}
+
+		if (timedOutSeat < 0)
+			continue;
+
+		room.game->forfeit(timedOutSeat, GameCore::EndReason::Disconnect);
+		room.status = Games::RoomStatus::Finished;
+		clearDisconnectTimers(room);
+		++room.stateGeneration;
+		room.botJobInFlight = false;
+
+		GameSessionResult res;
+		res.success = true;
+		res.participants = collectHumanParticipants(room);
+
+		if (room.pendingRequest.has_value())
+		{
+			res.requestState = Games::RequestStateMsg{
+				room.roomId,
+				room.pendingRequest->kind,
+				Games::RequestStatus::Expired,
+				room.pendingRequest->requesterUsername
+			};
+			room.pendingRequest.reset();
+		}
+
+		if (const auto gameResult = room.game->result(); gameResult.has_value())
+		{
+			res.gameOver = buildGameOver(room.roomId, *gameResult);
+			res.completedMatch = buildCompletedMatch(room, *gameResult);
+		}
+
+		res.updatedSummary = room.toSummary();
+		res.views = buildAllParticipantViews(room);
+		results.push_back(std::move(res));
+	}
+
+	return results;
 }
 
 size_t RoomManager::roomCount() const
@@ -691,14 +839,57 @@ size_t RoomManager::roomCount() const
 
 size_t RoomManager::countActiveRoomsForUser(const std::string& userKey) const
 {
+	const auto userIt = m_userRooms.find(userKey);
+	if (userIt == m_userRooms.end())
+		return 0;
+
 	size_t count = 0;
-	for (const auto& [id, room] : m_rooms)
+	for (uint32_t roomId : userIt->second)
 	{
-		if (room.status != Games::RoomStatus::Finished && findUserSeat(room, userKey) >= 0)
+		const auto it = m_rooms.find(roomId);
+		if (it != m_rooms.end()
+			&& it->second.status != Games::RoomStatus::Finished
+			&& findUserSeat(it->second, userKey) >= 0)
+		{
 			++count;
+		}
 	}
 
 	return count;
+}
+
+void RoomManager::indexUserInRoom(const std::string& userKey, uint32_t roomId)
+{
+	m_userRooms[userKey].insert(roomId);
+}
+
+void RoomManager::unindexUserFromRoom(const std::string& userKey, uint32_t roomId)
+{
+	const auto it = m_userRooms.find(userKey);
+	if (it == m_userRooms.end())
+		return;
+
+	it->second.erase(roomId);
+	if (it->second.empty())
+		m_userRooms.erase(it);
+}
+
+void RoomManager::unindexRoom(const LobbyRoom& room)
+{
+	m_roomsWithDisconnectTimers.erase(room.roomId);
+	for (const auto& seat : room.seats)
+	{
+		if (!seat.empty() && seat != kAiSeatLabel)
+			unindexUserFromRoom(Games::toLower(seat), room.roomId);
+	}
+	for (const auto& specKey : room.spectators)
+		unindexUserFromRoom(specKey, room.roomId);
+}
+
+void RoomManager::clearDisconnectTimers(LobbyRoom& room)
+{
+	room.disconnectedDeadlines.clear();
+	m_roomsWithDisconnectTimers.erase(room.roomId);
 }
 
 bool RoomManager::isUserInRoom(const LobbyRoom& room, const std::string& userKey) const

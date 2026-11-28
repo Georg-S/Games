@@ -35,7 +35,8 @@ static void writeDefaultServerConfig(const std::filesystem::path& filePath, cons
 	out << "# GamesServer configuration\n"
 		<< "[Server]\n"
 		<< "ip = " << config.bindAddress << "\n"
-		<< "port = " << config.port << "\n";
+		<< "port = " << config.port << "\n"
+		<< "disconnect_forfeit_seconds = " << config.disconnectForfeitSeconds << "\n";
 }
 
 ServerConfig loadServerConfig(const std::filesystem::path& filePath)
@@ -80,6 +81,13 @@ ServerConfig loadServerConfig(const std::filesystem::path& filePath)
 			if (parsedPort < 1 || parsedPort > 65535)
 				throw std::out_of_range("Invalid port in " + filePath.string() + ": " + value);
 			config.port = static_cast<uint16_t>(parsedPort);
+		}
+		else if (key == "disconnect_forfeit_seconds" || key == "disconnectforfeitseconds")
+		{
+			const int parsedSec = std::stoi(value);
+			if (parsedSec < 1)
+				throw std::out_of_range("Invalid disconnect_forfeit_seconds in " + filePath.string() + ": " + value);
+			config.disconnectForfeitSeconds = static_cast<uint32_t>(parsedSec);
 		}
 	}
 

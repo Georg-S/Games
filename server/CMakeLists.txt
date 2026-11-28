@@ -51,6 +51,7 @@ if(GAMES_BUILD_TESTS)
         tests/LobbyTests.cpp
         tests/GameSessionTests.cpp
         tests/StatsTests.cpp
+        tests/ReconnectTests.cpp
     )
     target_link_libraries(ServerTest PRIVATE GamesServerLib doctest::doctest)
     set_target_properties(ServerTest PROPERTIES FOLDER "Tests")
