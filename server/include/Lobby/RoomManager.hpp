@@ -11,6 +11,7 @@
 #include "Bots/BotWorker.hpp"
 #include "GameCore/IGame.hpp"
 #include "Protocol.hpp"
+#include "Stats/StatsRepository.hpp"
 
 /// A single participant's targeted view payload (sent to one user).
 struct TargetedGameView
@@ -29,6 +30,7 @@ struct RoomActionResult
 	std::optional<uint32_t> removedRoomId;
 	std::vector<TargetedGameView> initialViews;
 	std::optional<Games::GameOverMsg> gameOver;
+	std::optional<CompletedMatch> completedMatch;
 	std::vector<std::string> notifyUsers; // participants to notify with GameOver
 };
 
@@ -40,6 +42,7 @@ struct GameSessionResult
 	std::vector<std::string> participants; // canonical/normalized usernames currently in the room
 	std::vector<TargetedGameView> views;
 	std::optional<Games::GameOverMsg> gameOver;
+	std::optional<CompletedMatch> completedMatch;
 	std::optional<Games::RequestStateMsg> requestState;
 	std::optional<Games::RoomSummary> updatedSummary;
 };
@@ -133,6 +136,7 @@ private:
 	std::vector<TargetedGameView> buildAllParticipantViews(const LobbyRoom& room) const;
 	Games::GameViewMsg buildViewFor(const LobbyRoom& room, GameCore::Perspective perspective) const;
 	static Games::GameOverMsg buildGameOver(uint32_t roomId, const GameCore::GameResult& result);
+	static CompletedMatch buildCompletedMatch(const LobbyRoom& room, const GameCore::GameResult& result);
 
 	size_t m_maxRoomsPerUser = kDefaultMaxRoomsPerUser;
 	uint32_t m_nextRoomId = 1;

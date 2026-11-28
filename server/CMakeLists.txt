@@ -4,6 +4,7 @@ set(SERVER_LIB_HEADERS
     include/Accounts/UserRepository.hpp
     include/Bots/BotWorker.hpp
     include/Lobby/RoomManager.hpp
+    include/Stats/StatsRepository.hpp
     include/GameServer.hpp
     include/ServerConfig.hpp
 )
@@ -13,6 +14,7 @@ set(SERVER_LIB_SOURCES
     src/Accounts/UserRepository.cpp
     src/Bots/BotWorker.cpp
     src/Lobby/RoomManager.cpp
+    src/Stats/StatsRepository.cpp
     src/GameServer.cpp
     src/ServerConfig.cpp
 )
@@ -48,6 +50,7 @@ if(GAMES_BUILD_TESTS)
         tests/BotTests.cpp
         tests/LobbyTests.cpp
         tests/GameSessionTests.cpp
+        tests/StatsTests.cpp
     )
     target_link_libraries(ServerTest PRIVATE GamesServerLib doctest::doctest)
     set_target_properties(ServerTest PROPERTIES FOLDER "Tests")

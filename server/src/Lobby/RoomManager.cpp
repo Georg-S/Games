@@ -248,6 +248,7 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 		++room.stateGeneration;
 		room.botJobInFlight = false;
 		res.gameOver = buildGameOver(roomId, *room.game->result());
+		res.completedMatch = buildCompletedMatch(room, *room.game->result());
 		res.notifyUsers = collectHumanParticipants(room);
 		res.initialViews = buildAllParticipantViews(room);
 	}
@@ -317,6 +318,7 @@ GameSessionResult RoomManager::submitAction(
 	{
 		room.status = Games::RoomStatus::Finished;
 		res.gameOver = buildGameOver(roomId, *gameResult);
+		res.completedMatch = buildCompletedMatch(room, *gameResult);
 		res.updatedSummary = room.toSummary();
 	}
 
@@ -360,7 +362,10 @@ GameSessionResult RoomManager::resign(uint32_t roomId, const std::string& userna
 	}
 
 	if (const auto gameResult = room.game->result(); gameResult.has_value())
+	{
 		res.gameOver = buildGameOver(roomId, *gameResult);
+		res.completedMatch = buildCompletedMatch(room, *gameResult);
+	}
 
 	res.updatedSummary = room.toSummary();
 	res.views = buildAllParticipantViews(room);
@@ -536,7 +541,10 @@ GameSessionResult RoomManager::respondToRequest(
 		room.game->agreeDraw();
 		room.status = Games::RoomStatus::Finished;
 		if (const auto gameResult = room.game->result(); gameResult.has_value())
+		{
 			res.gameOver = buildGameOver(roomId, *gameResult);
+			res.completedMatch = buildCompletedMatch(room, *gameResult);
+		}
 		res.updatedSummary = room.toSummary();
 		res.views = buildAllParticipantViews(room);
 	}
@@ -628,6 +636,7 @@ GameSessionResult RoomManager::applyBotAction(const BotResult& result)
 	{
 		room.status = Games::RoomStatus::Finished;
 		res.gameOver = buildGameOver(result.roomId, *gameResult);
+		res.completedMatch = buildCompletedMatch(room, *gameResult);
 		res.updatedSummary = room.toSummary();
 	}
 
@@ -818,5 +827,21 @@ Games::GameOverMsg RoomManager::buildGameOver(uint32_t roomId, const GameCore::G
 		roomId,
 		winner,
 		static_cast<uint8_t>(result.reason)
+	};
+}
+
+CompletedMatch RoomManager::buildCompletedMatch(const LobbyRoom& room, const GameCore::GameResult& result)
+{
+	const int8_t winner = result.winnerSeat.has_value()
+		? static_cast<int8_t>(*result.winnerSeat)
+		: int8_t{ -1 };
+
+	return CompletedMatch{
+		room.gameType,
+		room.mode,
+		room.opponentKind,
+		room.seats,
+		winner,
+		result.reason
 	};
 }

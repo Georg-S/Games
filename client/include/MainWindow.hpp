@@ -16,6 +16,7 @@
 #include "LoginDialog.hpp"
 #include "NetworkClient.hpp"
 #include "SettingsDialog.hpp"
+#include "StatisticsDialog.hpp"
 #include "game/GameWindow.hpp"
 
 class QAction;
@@ -40,6 +41,7 @@ private:
 	void submitAuthRequest(const Games::AuthRequestMsg& req);
 	void openLoginDialog();
 	void openCreateRoomDialog();
+	void openStatisticsDialog();
 	void joinSelectedRoom();
 	void spectateSelectedRoom();
 	void leaveSelectedRoom();
@@ -55,6 +57,7 @@ private:
 	std::unique_ptr<LoginDialog> m_loginDialog;
 	std::unique_ptr<ChangePasswordDialog> m_changePasswordDialog;
 	std::unique_ptr<CreateRoomDialog> m_createRoomDialog;
+	std::unique_ptr<StatisticsDialog> m_statisticsDialog;
 	std::unique_ptr<NetworkClient> m_networkClient;
 	std::unique_ptr<LobbyModel> m_lobbyModel;
 	std::map<uint32_t, std::unique_ptr<GameWindow>> m_gameWindows;
@@ -62,6 +65,7 @@ private:
 	QAction* m_actionConnect = nullptr;
 	QAction* m_actionDisconnect = nullptr;
 	QAction* m_actionChangePassword = nullptr;
+	QAction* m_actionStatistics = nullptr;
 
 	QLabel* m_connectionIconLabel = nullptr;
 	QLabel* m_statusLabel = nullptr;
@@ -71,6 +75,7 @@ private:
 	QPushButton* m_spectateButton = nullptr;
 	QPushButton* m_leaveButton = nullptr;
 	QPushButton* m_refreshButton = nullptr;
+	QPushButton* m_statsButton = nullptr;
 
 	QString m_settingsFilePath;
 	QString m_caCertFilePath;

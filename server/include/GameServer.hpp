@@ -15,6 +15,7 @@
 #include "Bots/BotWorker.hpp"
 #include "Lobby/RoomManager.hpp"
 #include "Protocol.hpp"
+#include "Stats/StatsRepository.hpp"
 #include "TCPServer.hpp"
 
 /// Top-level server controller that owns TCPServer, account/session state,
@@ -51,6 +52,7 @@ private:
 	void handleOfferDraw(uint32_t clientId, net::DataBuffer& body);
 	void handleRequestTakeback(uint32_t clientId, net::DataBuffer& body);
 	void handleRespondToRequest(uint32_t clientId, net::DataBuffer& body);
+	void handleGetStats(uint32_t clientId, net::DataBuffer& body);
 	void applyRoomActionResult(uint32_t clientId, uint32_t fallbackRoomId, const RoomActionResult& res);
 	void applyGameSessionResult(uint32_t clientId, uint32_t roomId, const GameSessionResult& res, bool isAction);
 	void sendToUser(const std::string& normalizedUserKey, std::shared_ptr<net::Message> msg);
@@ -65,6 +67,7 @@ private:
 	net::TCPServer m_tcpServer;
 	FileUserRepository m_userRepository;
 	AccountService m_accountService;
+	FileStatsRepository m_statsRepository;
 	RoomManager m_roomManager;
 	BotWorker m_botWorker;
 	std::unordered_map<uint32_t, std::string> m_sessionToUser;

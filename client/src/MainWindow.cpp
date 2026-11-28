@@ -34,6 +34,7 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 	m_actionDisconnect = accountMenu->addAction(tr("&Disconnect"));
 	accountMenu->addSeparator();
 	m_actionChangePassword = accountMenu->addAction(tr("Change &Password..."));
+	m_actionStatistics = accountMenu->addAction(tr("&Statistics..."));
 
 	QMenu* helpMenu = m_ui->menubar->addMenu(tr("&Help"));
 	helpMenu->addAction(m_ui->actionAbout);
@@ -59,6 +60,7 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 	m_loginDialog = std::make_unique<LoginDialog>(this);
 	m_changePasswordDialog = std::make_unique<ChangePasswordDialog>(this);
 	m_createRoomDialog = std::make_unique<CreateRoomDialog>(this);
+	m_statisticsDialog = std::make_unique<StatisticsDialog>(this);
 	m_networkClient = std::make_unique<NetworkClient>(this);
 	m_lobbyModel = std::make_unique<LobbyModel>(this);
 
@@ -75,6 +77,11 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 		m_changePasswordDialog->clearFields();
 		m_changePasswordDialog->adjustSize();
 		m_changePasswordDialog->open();
+	});
+	connect(m_actionStatistics, &QAction::triggered, this, &MainWindow::openStatisticsDialog);
+	connect(m_statisticsDialog.get(), &StatisticsDialog::refreshRequested, this, [this](const QString& filter)
+	{
+		m_networkClient->requestStats(filter.toStdString());
 	});
 
 	connect(m_loginDialog.get(), &LoginDialog::loginRequested, this, [this](const QString& user, const QString& pass)
@@ -235,6 +242,7 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 		m_catalog = msg.entries;
 		m_lobbyModel->setCatalog(m_catalog);
 		m_createRoomDialog->setCatalog(m_catalog);
+		m_statisticsDialog->setCatalog(m_catalog);
 		updateUiState();
 	});
 
@@ -310,6 +318,11 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 			it->second->applyRequestState(msg);
 	});
 
+	connect(m_networkClient.get(), &NetworkClient::statsReceived, this, [this](const Games::StatsMsg& msg)
+	{
+		m_statisticsDialog->applyStats(msg);
+	});
+
 	const QDir appDir(QCoreApplication::applicationDirPath());
 	m_settingsFilePath = appDir.filePath("GamesClient.ini");
 	m_caCertFilePath = appDir.filePath("config/ca.crt");
@@ -375,12 +388,14 @@ void MainWindow::setupLobbyUi()
 	m_spectateButton = new QPushButton(tr("Spectate"), this);
 	m_leaveButton = new QPushButton(tr("Leave"), this);
 	m_refreshButton = new QPushButton(tr("Refresh"), this);
+	m_statsButton = new QPushButton(tr("Statistics"), this);
 
 	topBar->addWidget(m_createButton);
 	topBar->addWidget(m_joinButton);
 	topBar->addWidget(m_spectateButton);
 	topBar->addWidget(m_leaveButton);
 	topBar->addWidget(m_refreshButton);
+	topBar->addWidget(m_statsButton);
 	rootLayout->addLayout(topBar);
 
 	m_roomTable = new QTableView(this);
@@ -402,6 +417,7 @@ void MainWindow::setupLobbyUi()
 	{
 		m_networkClient->requestRoomList();
 	});
+	connect(m_statsButton, &QPushButton::clicked, this, &MainWindow::openStatisticsDialog);
 	connect(m_roomTable->selectionModel(), &QItemSelectionModel::selectionChanged, this,
 		[this](const QItemSelection&, const QItemSelection&) { updateUiState(); });
 	connect(m_roomTable, &QTableView::doubleClicked, this, [this](const QModelIndex&)
@@ -468,6 +484,14 @@ void MainWindow::openCreateRoomDialog()
 		m_networkClient->createRoom(m_createRoomDialog->buildRequest());
 }
 
+void MainWindow::openStatisticsDialog()
+{
+	m_networkClient->requestStats(m_statisticsDialog->currentOpponentFilter().toStdString());
+	m_statisticsDialog->show();
+	m_statisticsDialog->raise();
+	m_statisticsDialog->activateWindow();
+}
+
 void MainWindow::joinSelectedRoom()
 {
 	if (const auto* room = selectedRoom())
@@ -529,9 +553,11 @@ void MainWindow::updateUiState()
 	m_actionConnect->setEnabled(!connected);
 	m_actionDisconnect->setEnabled(connected);
 	m_actionChangePassword->setEnabled(loggedIn);
+	m_actionStatistics->setEnabled(loggedIn);
 
 	m_createButton->setEnabled(loggedIn && !m_catalog.empty());
 	m_refreshButton->setEnabled(loggedIn);
+	m_statsButton->setEnabled(loggedIn);
 
 	const auto* room = selectedRoom();
 	const bool hasSelection = loggedIn && (room != nullptr);

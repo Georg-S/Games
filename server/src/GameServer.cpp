@@ -11,6 +11,7 @@ GameServer::GameServer(
 	: m_tcpServer(std::move(bindAddress), port, Games::kAuthMaxBodySize, std::move(tlsConfig))
 	, m_userRepository(dataDir / "users.dat")
 	, m_accountService(m_userRepository)
+	, m_statsRepository(dataDir / "stats.dat")
 {
 	Games::configureServerMessageLimits(m_tcpServer);
 }
@@ -173,9 +174,14 @@ void GameServer::dispatchMessage(const net::ServerMessage& msg)
 		handleRespondToRequest(msg.fromID, body);
 		break;
 	}
+	case Games::MsgType::GetStats:
+	{
+		net::DataBuffer body = msg.getBodyAsDataBuffer();
+		handleGetStats(msg.fromID, body);
+		break;
+	}
 	case Games::MsgType::SetPerspective:
 	case Games::MsgType::OfferRematch:
-	case Games::MsgType::GetStats:
 		break;
 	default:
 		break;
@@ -409,6 +415,9 @@ void GameServer::applyRoomActionResult(uint32_t clientId, uint32_t fallbackRoomI
 			Games::makeProtocolMessage(0, Games::MsgType::GameView, targeted.view));
 	}
 
+	if (res.completedMatch.has_value())
+		m_statsRepository.recordMatch(*res.completedMatch);
+
 	if (res.gameOver.has_value())
 	{
 		for (const auto& userKey : res.notifyUsers)
@@ -491,6 +500,20 @@ void GameServer::handleRespondToRequest(uint32_t clientId, net::DataBuffer& body
 		false);
 }
 
+void GameServer::handleGetStats(uint32_t clientId, net::DataBuffer& body)
+{
+	const auto userIt = m_sessionToUser.find(clientId);
+	if (userIt == m_sessionToUser.end())
+		return;
+
+	Games::GetStatsMsg req;
+	if (!Games::deserialize(body, req))
+		return;
+
+	const Games::StatsMsg stats = m_statsRepository.getStats(userIt->second, req.opponentUsername);
+	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::Stats, stats));
+}
+
 void GameServer::applyGameSessionResult(
 	uint32_t clientId,
 	uint32_t roomId,
@@ -533,6 +556,9 @@ void GameServer::applyGameSessionResult(
 			targeted.username,
 			Games::makeProtocolMessage(0, Games::MsgType::GameView, targeted.view));
 	}
+
+	if (res.completedMatch.has_value())
+		m_statsRepository.recordMatch(*res.completedMatch);
 
 	if (res.gameOver.has_value())
 	{
