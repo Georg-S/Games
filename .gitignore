@@ -6,7 +6,14 @@ cmake_refresh_VS2022.bat
 # Visual Studio cache directory
 .vs/
 
-# TLS private keys and temporary signing artifacts (never commit!)
+# TLS certificates, private keys, and temporary signing artifacts (never commit!)
 *.key
+*.crt
 *.csr
 *.srl
+
+# Local packaging outputs and runtime server/client data
+/dist/
+/data/
+*.dat
+GamesClient.ini
