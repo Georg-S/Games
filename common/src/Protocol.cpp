@@ -9,6 +9,20 @@ namespace Games
 {
 	static constexpr uint32_t kMaxCollectionCount = 4096;
 
+	const CatalogEntry* findCatalogEntry(
+		const std::vector<CatalogEntry>& entries,
+		uint16_t gameType,
+		uint16_t mode)
+	{
+		for (const auto& entry : entries)
+		{
+			if (entry.gameType == gameType && entry.mode == mode)
+				return &entry;
+		}
+
+		return nullptr;
+	}
+
 	static void writeBool(net::DataBuffer& buf, bool value)
 	{
 		const uint8_t b = value ? 1u : 0u;

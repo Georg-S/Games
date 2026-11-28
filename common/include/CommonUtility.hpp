@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -17,4 +18,7 @@ namespace Games
 
 	/// Returns an ASCII-lowercased copy of the string.
 	std::string toLower(std::string str);
+
+	/// Atomically writes `content` to `filePath` via a sibling `.tmp` file (creating parent directories if needed).
+	bool writeFileAtomically(const std::filesystem::path& filePath, const std::string& content);
 } // namespace Games

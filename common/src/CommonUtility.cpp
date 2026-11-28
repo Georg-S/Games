@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fstream>
+#include <system_error>
 
 namespace Games
 {
@@ -67,5 +69,36 @@ namespace Games
 		});
 
 		return str;
+	}
+
+	bool writeFileAtomically(const std::filesystem::path& filePath, const std::string& content)
+	{
+		std::error_code ec;
+		if (filePath.has_parent_path())
+			std::filesystem::create_directories(filePath.parent_path(), ec);
+
+		const std::filesystem::path tempPath = filePath.string() + ".tmp";
+		{
+			std::ofstream out(tempPath, std::ios::trunc);
+			if (!out.is_open())
+				return false;
+
+			out << content;
+			out.flush();
+			if (!out.good())
+				return false;
+		}
+
+		// Replace target atomically where supported (Windows rename fails if target exists)
+		std::filesystem::rename(tempPath, filePath, ec);
+		if (ec)
+		{
+			std::error_code removeEc;
+			std::filesystem::remove(filePath, removeEc);
+			ec.clear();
+			std::filesystem::rename(tempPath, filePath, ec);
+		}
+
+		return !ec;
 	}
 } // namespace Games

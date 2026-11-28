@@ -1,26 +1,9 @@
 #include "ServerConfig.hpp"
 
-#include <algorithm>
-#include <cctype>
 #include <fstream>
 #include <stdexcept>
 
-static std::string trim(std::string value)
-{
-	auto notSpace = [](unsigned char ch) { return !std::isspace(ch); };
-	value.erase(value.begin(), std::find_if(value.begin(), value.end(), notSpace));
-	value.erase(std::find_if(value.rbegin(), value.rend(), notSpace).base(), value.end());
-
-	return value;
-}
-
-static std::string toLower(std::string value)
-{
-	std::transform(value.begin(), value.end(), value.begin(),
-		[](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-
-	return value;
-}
+#include "CommonUtility.hpp"
 
 static void writeDefaultServerConfig(const std::filesystem::path& filePath, const ServerConfig& config)
 {
@@ -60,7 +43,7 @@ ServerConfig loadServerConfig(const std::filesystem::path& filePath)
 	while (std::getline(in, line))
 	{
 		++lineNumber;
-		const std::string trimmed = trim(line);
+		const std::string trimmed = Games::trim(line);
 		if (trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';' || trimmed[0] == '[')
 			continue;
 
@@ -68,8 +51,8 @@ ServerConfig loadServerConfig(const std::filesystem::path& filePath)
 		if (eqPos == std::string::npos)
 			throw std::runtime_error("Invalid line " + std::to_string(lineNumber) + " in " + filePath.string());
 
-		const std::string key = toLower(trim(trimmed.substr(0, eqPos)));
-		const std::string value = trim(trimmed.substr(eqPos + 1));
+		const std::string key = Games::toLower(Games::trim(trimmed.substr(0, eqPos)));
+		const std::string value = Games::trim(trimmed.substr(eqPos + 1));
 
 		if (key == "ip" || key == "bindaddress" || key == "host")
 		{

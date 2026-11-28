@@ -2,7 +2,6 @@
 
 #include <fstream>
 #include <sstream>
-#include <system_error>
 #include <vector>
 
 #include "CommonUtility.hpp"
@@ -107,34 +106,10 @@ void FileUserRepository::loadFromDisk()
 
 bool FileUserRepository::saveToDisk() const
 {
-	std::error_code ec;
-	if (m_filePath.has_parent_path())
-		std::filesystem::create_directories(m_filePath.parent_path(), ec);
+	std::ostringstream out;
+	out << "# GamesServer users (username:iterations:saltHex:hashHex)\n";
+	for (const auto& [key, rec] : m_users)
+		out << rec.username << ':' << rec.iterations << ':' << rec.saltHex << ':' << rec.hashHex << '\n';
 
-	const std::filesystem::path tempPath = m_filePath.string() + ".tmp";
-	{
-		std::ofstream out(tempPath, std::ios::trunc);
-		if (!out.is_open())
-			return false;
-
-		out << "# GamesServer users (username:iterations:saltHex:hashHex)\n";
-		for (const auto& [key, rec] : m_users)
-			out << rec.username << ':' << rec.iterations << ':' << rec.saltHex << ':' << rec.hashHex << '\n';
-
-		out.flush();
-		if (!out.good())
-			return false;
-	}
-
-	// Replace target atomically where supported (Windows rename fails if target exists)
-	std::filesystem::rename(tempPath, m_filePath, ec);
-	if (ec)
-	{
-		std::error_code removeEc;
-		std::filesystem::remove(m_filePath, removeEc);
-		ec.clear();
-		std::filesystem::rename(tempPath, m_filePath, ec);
-	}
-
-	return !ec;
+	return Games::writeFileAtomically(m_filePath, out.str());
 }

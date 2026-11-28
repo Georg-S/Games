@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
-#include <system_error>
 
 #include "CommonUtility.hpp"
 #include "Lobby/RoomManager.hpp"
@@ -194,56 +193,33 @@ void FileStatsRepository::loadFromDisk()
 
 bool FileStatsRepository::saveToDisk() const
 {
-	std::error_code ec;
-	if (m_filePath.has_parent_path())
-		std::filesystem::create_directories(m_filePath.parent_path(), ec);
-
-	const std::filesystem::path tempPath = m_filePath.string() + ".tmp";
+	std::ostringstream out;
+	out << "# GamesServer stats\n";
+	out << "# O:username:gameType:mode:opponentKind:wins:losses:draws\n";
+	for (const auto& [key, rec] : m_overall)
 	{
-		std::ofstream out(tempPath, std::ios::trunc);
-		if (!out.is_open())
-			return false;
-
-		out << "# GamesServer stats\n";
-		out << "# O:username:gameType:mode:opponentKind:wins:losses:draws\n";
-		for (const auto& [key, rec] : m_overall)
-		{
-			out << "O:"
-				<< rec.canonicalUser << ':'
-				<< std::get<1>(key) << ':'
-				<< std::get<2>(key) << ':'
-				<< static_cast<unsigned>(std::get<3>(key)) << ':'
-				<< rec.counts.wins << ':'
-				<< rec.counts.losses << ':'
-				<< rec.counts.draws << '\n';
-		}
-
-		out << "# H:username:opponent:gameType:mode:wins:losses:draws\n";
-		for (const auto& [key, rec] : m_headToHead)
-		{
-			out << "H:"
-				<< rec.canonicalUser << ':'
-				<< rec.canonicalOpponent << ':'
-				<< std::get<2>(key) << ':'
-				<< std::get<3>(key) << ':'
-				<< rec.counts.wins << ':'
-				<< rec.counts.losses << ':'
-				<< rec.counts.draws << '\n';
-		}
-
-		out.flush();
-		if (!out.good())
-			return false;
+		out << "O:"
+			<< rec.canonicalUser << ':'
+			<< std::get<1>(key) << ':'
+			<< std::get<2>(key) << ':'
+			<< static_cast<unsigned>(std::get<3>(key)) << ':'
+			<< rec.counts.wins << ':'
+			<< rec.counts.losses << ':'
+			<< rec.counts.draws << '\n';
 	}
 
-	std::filesystem::rename(tempPath, m_filePath, ec);
-	if (ec)
+	out << "# H:username:opponent:gameType:mode:wins:losses:draws\n";
+	for (const auto& [key, rec] : m_headToHead)
 	{
-		std::error_code removeEc;
-		std::filesystem::remove(m_filePath, removeEc);
-		ec.clear();
-		std::filesystem::rename(tempPath, m_filePath, ec);
+		out << "H:"
+			<< rec.canonicalUser << ':'
+			<< rec.canonicalOpponent << ':'
+			<< std::get<2>(key) << ':'
+			<< std::get<3>(key) << ':'
+			<< rec.counts.wins << ':'
+			<< rec.counts.losses << ':'
+			<< rec.counts.draws << '\n';
 	}
 
-	return !ec;
+	return Games::writeFileAtomically(m_filePath, out.str());
 }

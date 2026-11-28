@@ -135,6 +135,8 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 
 		if (m_changePasswordDialog->isVisible())
 			m_changePasswordDialog->reject();
+		if (m_statisticsDialog->isVisible())
+			m_statisticsDialog->close();
 
 		if (m_loginDialog->isVisible())
 			m_loginDialog->setBusy(false);
@@ -374,9 +376,6 @@ MainWindow::~MainWindow()
 
 void MainWindow::setupLobbyUi()
 {
-	if (m_ui->placeholderLabel)
-		m_ui->placeholderLabel->hide();
-
 	auto* rootLayout = qobject_cast<QVBoxLayout*>(m_ui->centralwidget->layout());
 	if (!rootLayout)
 		rootLayout = new QVBoxLayout(m_ui->centralwidget);
@@ -579,17 +578,6 @@ void MainWindow::saveRememberedUsername(const QString& username, bool remember)
 	settings.setValue("account/username", remember ? username : QString());
 }
 
-const Games::CatalogEntry* MainWindow::findCatalogEntry(uint16_t gameType, uint16_t mode) const
-{
-	for (const auto& entry : m_catalog)
-	{
-		if (entry.gameType == gameType && entry.mode == mode)
-			return &entry;
-	}
-
-	return nullptr;
-}
-
 void MainWindow::openOrFocusGameWindow(const Games::RoomInfoMsg& info)
 {
 	const uint32_t roomId = info.summary.roomId;
@@ -603,7 +591,7 @@ void MainWindow::openOrFocusGameWindow(const Games::RoomInfoMsg& info)
 		return;
 	}
 
-	const auto* catalogEntry = findCatalogEntry(info.summary.gameType, info.summary.mode);
+	const auto* catalogEntry = Games::findCatalogEntry(m_catalog, info.summary.gameType, info.summary.mode);
 	auto win = std::make_unique<GameWindow>(info, catalogEntry, m_loggedInUser);
 
 	connect(win.get(), &GameWindow::actionSubmitted, this, [this](uint32_t id, const std::vector<uint8_t>& data)

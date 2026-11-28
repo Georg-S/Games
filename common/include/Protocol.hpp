@@ -161,6 +161,12 @@ namespace Games
 		std::vector<std::string> aiDifficultyLabels;
 	};
 
+	/// Finds a catalog entry matching (gameType, mode), or returns nullptr if not found.
+	const CatalogEntry* findCatalogEntry(
+		const std::vector<CatalogEntry>& entries,
+		uint16_t gameType,
+		uint16_t mode);
+
 	/// Server -> Client list of all supported game modes.
 	struct CatalogMsg
 	{

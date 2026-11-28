@@ -147,22 +147,16 @@ void StatisticsDialog::applyStats(const Games::StatsMsg& msg)
 
 QString StatisticsDialog::lookupGameName(uint16_t gameType, uint16_t mode) const
 {
-	for (const auto& entry : m_catalog)
-	{
-		if (entry.gameType == gameType && entry.mode == mode)
-			return QString::fromUtf8(entry.gameName.c_str());
-	}
+	if (const auto* entry = Games::findCatalogEntry(m_catalog, gameType, mode))
+		return QString::fromUtf8(entry->gameName.c_str());
 
 	return tr("Game %1").arg(gameType);
 }
 
 QString StatisticsDialog::lookupModeName(uint16_t gameType, uint16_t mode) const
 {
-	for (const auto& entry : m_catalog)
-	{
-		if (entry.gameType == gameType && entry.mode == mode)
-			return QString::fromUtf8(entry.modeName.c_str());
-	}
+	if (const auto* entry = Games::findCatalogEntry(m_catalog, gameType, mode))
+		return QString::fromUtf8(entry->modeName.c_str());
 
 	return tr("Mode %1").arg(mode);
 }

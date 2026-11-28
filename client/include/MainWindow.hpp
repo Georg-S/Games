@@ -48,7 +48,6 @@ private:
 	void updateUiState();
 	void saveRememberedUsername(const QString& username, bool remember);
 	const Games::RoomSummary* selectedRoom() const;
-	const Games::CatalogEntry* findCatalogEntry(uint16_t gameType, uint16_t mode) const;
 	void openOrFocusGameWindow(const Games::RoomInfoMsg& info);
 	void closeAllGameWindows();
 
