@@ -23,6 +23,13 @@ struct TargetedGameView
 	Games::GameViewMsg view;
 };
 
+/// A single participant's targeted RoomInfo update (e.g. after seat swap on rematch).
+struct TargetedRoomInfo
+{
+	std::string username;
+	Games::RoomInfoMsg info;
+};
+
 /// Outcome of a lobby room action (create, join, spectate, leave).
 struct RoomActionResult
 {
@@ -43,6 +50,7 @@ struct GameSessionResult
 	bool success = false;
 	std::string errorMessage;
 	std::vector<std::string> participants; // canonical/normalized usernames currently in the room
+	std::vector<TargetedRoomInfo> roomInfos;
 	std::vector<TargetedGameView> views;
 	std::optional<Games::GameOverMsg> gameOver;
 	std::optional<CompletedMatch> completedMatch;
@@ -115,7 +123,9 @@ public:
 	GameSessionResult resign(uint32_t roomId, const std::string& username);
 	GameSessionResult offerDraw(uint32_t roomId, const std::string& username);
 	GameSessionResult requestTakeback(uint32_t roomId, const std::string& username);
+	GameSessionResult offerRematch(uint32_t roomId, const std::string& username);
 	GameSessionResult respondToRequest(uint32_t roomId, const std::string& username, Games::RequestKind kind, bool accept);
+	GameSessionResult setSpectatorPerspective(uint32_t roomId, const std::string& username, int8_t seatIndex);
 
 	/// Collects BotJobs for all active rooms where it is currently an AI seat's turn and no job is in flight.
 	std::vector<BotJob> collectDueBotJobs();
@@ -157,6 +167,7 @@ private:
 	void unindexRoom(const LobbyRoom& room);
 	void clearDisconnectTimers(LobbyRoom& room);
 	void startGameInRoom(LobbyRoom& room);
+	void startRematchInRoom(LobbyRoom& room, GameSessionResult& res);
 	std::vector<std::string> collectHumanParticipants(const LobbyRoom& room) const;
 	std::vector<TargetedGameView> buildAllParticipantViews(const LobbyRoom& room) const;
 	Games::GameViewMsg buildViewFor(const LobbyRoom& room, GameCore::Perspective perspective) const;

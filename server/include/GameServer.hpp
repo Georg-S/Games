@@ -51,7 +51,9 @@ private:
 	void handleResign(uint32_t clientId, net::DataBuffer& body);
 	void handleOfferDraw(uint32_t clientId, net::DataBuffer& body);
 	void handleRequestTakeback(uint32_t clientId, net::DataBuffer& body);
+	void handleOfferRematch(uint32_t clientId, net::DataBuffer& body);
 	void handleRespondToRequest(uint32_t clientId, net::DataBuffer& body);
+	void handleSetPerspective(uint32_t clientId, net::DataBuffer& body);
 	void handleGetStats(uint32_t clientId, net::DataBuffer& body);
 	void applyRoomActionResult(uint32_t clientId, uint32_t fallbackRoomId, const RoomActionResult& res);
 	void applyGameSessionResult(uint32_t clientId, uint32_t roomId, const GameSessionResult& res, bool isAction);

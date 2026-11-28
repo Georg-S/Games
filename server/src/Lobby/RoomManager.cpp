@@ -1,5 +1,7 @@
 #include "Lobby/RoomManager.hpp"
 
+#include <algorithm>
+
 #include "CommonUtility.hpp"
 #include "GameCore/BinaryIO.hpp"
 #include "GameCore/GameCatalog.hpp"
@@ -265,6 +267,8 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 
 	room.seats[seat].clear();
 	unindexUserFromRoom(userKey, roomId);
+	if (room.status == Games::RoomStatus::Finished && room.pendingRequest.has_value())
+		room.pendingRequest.reset();
 
 	if (hostLeavingBeforeStart || !hasAnyHumanParticipant(room))
 	{
@@ -496,6 +500,58 @@ GameSessionResult RoomManager::requestTakeback(uint32_t roomId, const std::strin
 	return res;
 }
 
+GameSessionResult RoomManager::offerRematch(uint32_t roomId, const std::string& username)
+{
+	const auto it = m_rooms.find(roomId);
+	if (it == m_rooms.end())
+		return { false, "Room not found." };
+
+	LobbyRoom& room = it->second;
+	if (room.status != Games::RoomStatus::Finished)
+		return { false, "Rematch can only be offered after a game has finished." };
+
+	const int seat = findUserSeat(room, Games::toLower(username));
+	if (seat < 0)
+		return { false, "Only seated players can offer a rematch." };
+
+	for (const auto& s : room.seats)
+	{
+		if (s.empty())
+			return { false, "Cannot start a rematch because an opponent has left the room." };
+	}
+
+	if (room.pendingRequest.has_value())
+		return { false, "There is already a pending request in this room." };
+
+	GameSessionResult res;
+	res.success = true;
+	res.participants = collectHumanParticipants(room);
+
+	// Against AI: rematch starts immediately with seats swapped
+	if (room.opponentKind == Games::OpponentKind::Ai)
+	{
+		res.requestState = Games::RequestStateMsg{
+			roomId,
+			Games::RequestKind::Rematch,
+			Games::RequestStatus::Accepted,
+			username
+		};
+		startRematchInRoom(room, res);
+
+		return res;
+	}
+
+	room.pendingRequest = PendingRoomRequest{ Games::RequestKind::Rematch, seat, username };
+	res.requestState = Games::RequestStateMsg{
+		roomId,
+		Games::RequestKind::Rematch,
+		Games::RequestStatus::Pending,
+		username
+	};
+
+	return res;
+}
+
 GameSessionResult RoomManager::respondToRequest(
 	uint32_t roomId,
 	const std::string& username,
@@ -507,8 +563,11 @@ GameSessionResult RoomManager::respondToRequest(
 		return { false, "Room not found." };
 
 	LobbyRoom& room = it->second;
-	if (room.status != Games::RoomStatus::Playing || !room.game)
-		return { false, "Game is not currently active." };
+	const bool expectedStatus = (kind == Games::RequestKind::Rematch)
+		? (room.status == Games::RoomStatus::Finished)
+		: (room.status == Games::RoomStatus::Playing && room.game != nullptr);
+	if (!expectedStatus)
+		return { false, "Game is not in a valid state for this request." };
 
 	const int seat = findUserSeat(room, Games::toLower(username));
 	if (seat < 0)
@@ -575,6 +634,51 @@ GameSessionResult RoomManager::respondToRequest(
 		++room.stateGeneration;
 		room.botJobInFlight = false;
 		res.views = buildAllParticipantViews(room);
+	}
+	else if (req.kind == Games::RequestKind::Rematch)
+	{
+		for (const auto& s : room.seats)
+		{
+			if (s.empty())
+				return { false, "Cannot start a rematch because an opponent has left the room." };
+		}
+		startRematchInRoom(room, res);
+	}
+
+	return res;
+}
+
+GameSessionResult RoomManager::setSpectatorPerspective(
+	uint32_t roomId,
+	const std::string& username,
+	int8_t seatIndex)
+{
+	const auto it = m_rooms.find(roomId);
+	if (it == m_rooms.end())
+		return { false, "Room not found." };
+
+	LobbyRoom& room = it->second;
+	const std::string userKey = Games::toLower(username);
+	if (room.spectators.find(userKey) == room.spectators.end())
+		return { false, "Only spectators can change perspective." };
+
+	if (seatIndex < -1 || seatIndex >= static_cast<int>(room.seats.size()))
+		return { false, "Invalid perspective seat." };
+
+	const GameCore::Perspective perspective = (seatIndex < 0)
+		? GameCore::Perspective::omniscient()
+		: GameCore::Perspective::seat(seatIndex);
+	room.spectatorPerspectives[userKey] = perspective;
+
+	GameSessionResult res;
+	res.success = true;
+	res.participants = { userKey };
+	if (room.game)
+	{
+		res.views.push_back(TargetedGameView{
+			userKey,
+			buildViewFor(room, perspective)
+		});
 	}
 
 	return res;
@@ -943,9 +1047,41 @@ void RoomManager::startGameInRoom(LobbyRoom& room)
 	room.game = GameCore::GameCatalog::instance().createGame(modeId);
 	room.history.clear();
 	room.pendingRequest.reset();
+	clearDisconnectTimers(room);
 	++room.stateGeneration;
 	room.botJobInFlight = false;
 	room.status = Games::RoomStatus::Playing;
+}
+
+void RoomManager::startRematchInRoom(LobbyRoom& room, GameSessionResult& res)
+{
+	// Rotate seats so players alternate who goes first (for 2-player games, swaps seats 0 and 1)
+	if (room.seats.size() > 1)
+		std::rotate(room.seats.begin(), room.seats.begin() + 1, room.seats.end());
+
+	startGameInRoom(room);
+
+	const Games::RoomSummary summary = room.toSummary();
+	for (int i = 0; i < static_cast<int>(room.seats.size()); ++i)
+	{
+		if (!room.seats[i].empty() && room.seats[i] != kAiSeatLabel)
+		{
+			res.roomInfos.push_back(TargetedRoomInfo{
+				Games::toLower(room.seats[i]),
+				Games::RoomInfoMsg{ summary, static_cast<int8_t>(i), false }
+			});
+		}
+	}
+	for (const auto& specKey : room.spectators)
+	{
+		res.roomInfos.push_back(TargetedRoomInfo{
+			specKey,
+			Games::RoomInfoMsg{ summary, -1, true }
+		});
+	}
+
+	res.updatedSummary = summary;
+	res.views = buildAllParticipantViews(room);
 }
 
 std::vector<std::string> RoomManager::collectHumanParticipants(const LobbyRoom& room) const

@@ -172,6 +172,37 @@
        </widget>
       </item>
       <item>
+       <widget class="QWidget" name="perspectiveContainer" native="true">
+        <layout class="QVBoxLayout" name="perspectiveLayout">
+         <property name="spacing">
+          <number>4</number>
+         </property>
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <item>
+          <widget class="QLabel" name="perspectiveLabel">
+           <property name="text">
+            <string>Spectator Perspective:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="perspectiveCombo"/>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
        <widget class="QWidget" name="modeControlsContainer" native="true">
         <layout class="QVBoxLayout" name="modeControlsLayout">
          <property name="leftMargin">
@@ -214,6 +245,13 @@
          </size>
         </property>
        </spacer>
+      </item>
+      <item>
+       <widget class="QPushButton" name="rematchButton">
+        <property name="text">
+         <string>Offer Rematch</string>
+        </property>
+       </widget>
       </item>
       <item>
        <widget class="QPushButton" name="offerDrawButton">

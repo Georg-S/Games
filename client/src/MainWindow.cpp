@@ -589,7 +589,7 @@ void MainWindow::openOrFocusGameWindow(const Games::RoomInfoMsg& info)
 	const uint32_t roomId = info.summary.roomId;
 	if (auto it = m_gameWindows.find(roomId); it != m_gameWindows.end())
 	{
-		it->second->updateRoomSummary(info.summary);
+		it->second->applyRoomInfo(info);
 		it->second->show();
 		it->second->raise();
 		it->second->activateWindow();
@@ -616,9 +616,17 @@ void MainWindow::openOrFocusGameWindow(const Games::RoomInfoMsg& info)
 	{
 		m_networkClient->requestTakeback(id);
 	});
+	connect(win.get(), &GameWindow::rematchRequested, this, [this](uint32_t id)
+	{
+		m_networkClient->offerRematch(id);
+	});
 	connect(win.get(), &GameWindow::respondToRequest, this, [this](uint32_t id, Games::RequestKind kind, bool accept)
 	{
 		m_networkClient->respondToRequest(id, kind, accept);
+	});
+	connect(win.get(), &GameWindow::perspectiveChanged, this, [this](uint32_t id, int8_t seatIndex)
+	{
+		m_networkClient->setPerspective(id, seatIndex);
 	});
 	connect(win.get(), &GameWindow::leaveRequested, this, [this](uint32_t id)
 	{

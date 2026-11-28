@@ -31,6 +31,8 @@ GameWindow::GameWindow(
 	m_ui->resultBanner->hide();
 	m_ui->requestBar->hide();
 	m_ui->feedbackLabel->hide();
+	m_ui->perspectiveContainer->setVisible(m_isSpectator);
+	m_ui->rematchButton->hide();
 
 	// Insert the game-specific board view into boardContainer
 	m_gameView = createGameView(m_summary.gameType, m_ui->boardContainer);
@@ -66,6 +68,10 @@ GameWindow::GameWindow(
 			emit respondToRequest(m_summary.roomId, *m_incomingRequestKind, false);
 	});
 
+	connect(m_ui->rematchButton, &QPushButton::clicked, this, [this]()
+	{
+		emit rematchRequested(m_summary.roomId);
+	});
 	connect(m_ui->offerDrawButton, &QPushButton::clicked, this, [this]()
 	{
 		emit offerDrawRequested(m_summary.roomId);
@@ -83,7 +89,16 @@ GameWindow::GameWindow(
 		if (reply == QMessageBox::Yes)
 			emit resignRequested(m_summary.roomId);
 	});
+	connect(m_ui->perspectiveCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index)
+	{
+		if (!m_isSpectator || index < 0)
+			return;
 
+		const int8_t seatIdx = static_cast<int8_t>(m_ui->perspectiveCombo->itemData(index).toInt());
+		emit perspectiveChanged(m_summary.roomId, seatIdx);
+	});
+
+	refreshPerspectiveCombo();
 	refreshSidePanel();
 }
 
@@ -92,12 +107,40 @@ uint32_t GameWindow::roomId() const
 	return m_summary.roomId;
 }
 
+void GameWindow::applyRoomInfo(const Games::RoomInfoMsg& info)
+{
+	const bool wasFinished = m_gameOver || (m_summary.status == Games::RoomStatus::Finished);
+	m_summary = info.summary;
+	m_assignedSeat = info.assignedSeat;
+	m_isSpectator = info.isSpectator;
+	m_gameView->setAssignedSeat(m_assignedSeat, m_isSpectator);
+	m_ui->perspectiveContainer->setVisible(m_isSpectator);
+
+	if (m_summary.status == Games::RoomStatus::Playing && wasFinished)
+	{
+		m_gameOver = false;
+		m_incomingRequestKind.reset();
+		m_ui->resultBanner->hide();
+		m_ui->requestBar->hide();
+		m_ui->feedbackLabel->hide();
+	}
+	else if (m_summary.status == Games::RoomStatus::Finished)
+	{
+		m_gameOver = true;
+	}
+
+	updateWindowTitle();
+	refreshPerspectiveCombo();
+	refreshSidePanel();
+}
+
 void GameWindow::updateRoomSummary(const Games::RoomSummary& summary)
 {
 	m_summary = summary;
 	if (m_summary.status == Games::RoomStatus::Finished)
 		m_gameOver = true;
 	updateWindowTitle();
+	refreshPerspectiveCombo();
 	refreshSidePanel();
 }
 
@@ -262,6 +305,43 @@ void GameWindow::refreshSidePanel()
 	m_ui->offerDrawButton->setEnabled(canUseControls);
 	m_ui->takebackButton->setEnabled(canUseControls);
 	m_ui->resignButton->setEnabled(canUseControls);
+
+	const bool isFinished = m_gameOver || m_summary.status == Games::RoomStatus::Finished;
+	bool allSeatsFilled = !m_summary.seats.empty();
+	for (const auto& s : m_summary.seats)
+	{
+		if (s.empty())
+		{
+			allSeatsFilled = false;
+			break;
+		}
+	}
+	m_ui->rematchButton->setVisible(!m_isSpectator && isFinished);
+	m_ui->rematchButton->setEnabled(!m_isSpectator && isFinished && allSeatsFilled);
+}
+
+void GameWindow::refreshPerspectiveCombo()
+{
+	if (!m_isSpectator)
+		return;
+
+	const int prevData = (m_ui->perspectiveCombo->currentIndex() >= 0)
+		? m_ui->perspectiveCombo->currentData().toInt()
+		: -1;
+
+	m_ui->perspectiveCombo->blockSignals(true);
+	m_ui->perspectiveCombo->clear();
+	m_ui->perspectiveCombo->addItem(tr("All (Omniscient)"), -1);
+	for (int i = 0; i < static_cast<int>(m_summary.seats.size()); ++i)
+	{
+		m_ui->perspectiveCombo->addItem(
+			QString("%1 (%2)").arg(seatLabel(i), seatDisplayName(i)),
+			i);
+	}
+
+	const int idx = m_ui->perspectiveCombo->findData(prevData);
+	m_ui->perspectiveCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+	m_ui->perspectiveCombo->blockSignals(false);
 }
 
 QString GameWindow::seatLabel(int seat) const

@@ -183,8 +183,17 @@ void GameServer::dispatchMessage(const net::ServerMessage& msg)
 		break;
 	}
 	case Games::MsgType::SetPerspective:
-	case Games::MsgType::OfferRematch:
+	{
+		net::DataBuffer body = msg.getBodyAsDataBuffer();
+		handleSetPerspective(msg.fromID, body);
 		break;
+	}
+	case Games::MsgType::OfferRematch:
+	{
+		net::DataBuffer body = msg.getBodyAsDataBuffer();
+		handleOfferRematch(msg.fromID, body);
+		break;
+	}
 	default:
 		break;
 	}
@@ -492,6 +501,19 @@ void GameServer::handleRequestTakeback(uint32_t clientId, net::DataBuffer& body)
 	applyGameSessionResult(clientId, req.roomId, m_roomManager.requestTakeback(req.roomId, userIt->second), false);
 }
 
+void GameServer::handleOfferRematch(uint32_t clientId, net::DataBuffer& body)
+{
+	const auto userIt = m_sessionToUser.find(clientId);
+	if (userIt == m_sessionToUser.end())
+		return;
+
+	Games::RoomIdMsg req;
+	if (!Games::deserialize(body, req))
+		return;
+
+	applyGameSessionResult(clientId, req.roomId, m_roomManager.offerRematch(req.roomId, userIt->second), false);
+}
+
 void GameServer::handleRespondToRequest(uint32_t clientId, net::DataBuffer& body)
 {
 	const auto userIt = m_sessionToUser.find(clientId);
@@ -506,6 +528,23 @@ void GameServer::handleRespondToRequest(uint32_t clientId, net::DataBuffer& body
 		clientId,
 		req.roomId,
 		m_roomManager.respondToRequest(req.roomId, userIt->second, req.kind, req.accept),
+		false);
+}
+
+void GameServer::handleSetPerspective(uint32_t clientId, net::DataBuffer& body)
+{
+	const auto userIt = m_sessionToUser.find(clientId);
+	if (userIt == m_sessionToUser.end())
+		return;
+
+	Games::SetPerspectiveMsg req;
+	if (!Games::deserialize(body, req))
+		return;
+
+	applyGameSessionResult(
+		clientId,
+		req.roomId,
+		m_roomManager.setSpectatorPerspective(req.roomId, userIt->second, req.seatIndex),
 		false);
 }
 
@@ -557,6 +596,13 @@ void GameServer::applyGameSessionResult(
 				userKey,
 				Games::makeProtocolMessage(0, Games::MsgType::RequestState, *res.requestState));
 		}
+	}
+
+	for (const auto& targeted : res.roomInfos)
+	{
+		sendToUser(
+			targeted.username,
+			Games::makeProtocolMessage(0, Games::MsgType::RoomInfo, targeted.info));
 	}
 
 	for (const auto& targeted : res.views)

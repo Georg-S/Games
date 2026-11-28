@@ -27,6 +27,7 @@ public:
 
 	uint32_t roomId() const;
 
+	void applyRoomInfo(const Games::RoomInfoMsg& info);
 	void updateRoomSummary(const Games::RoomSummary& summary);
 	void applyGameView(const Games::GameViewMsg& msg);
 	void applyGameOver(const Games::GameOverMsg& msg);
@@ -41,7 +42,9 @@ signals:
 	void resignRequested(uint32_t roomId);
 	void offerDrawRequested(uint32_t roomId);
 	void takebackRequested(uint32_t roomId);
+	void rematchRequested(uint32_t roomId);
 	void respondToRequest(uint32_t roomId, Games::RequestKind kind, bool accept);
+	void perspectiveChanged(uint32_t roomId, int8_t seatIndex);
 	void leaveRequested(uint32_t roomId);
 
 protected:
@@ -49,6 +52,7 @@ protected:
 
 private:
 	void refreshSidePanel();
+	void refreshPerspectiveCombo();
 	void updateWindowTitle();
 	QString seatLabel(int seat) const;
 	QString seatDisplayName(int seat) const;

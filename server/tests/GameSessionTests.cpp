@@ -1,6 +1,7 @@
 #include "doctest.h"
 
 #include "GameCore/BinaryIO.hpp"
+#include "GameCore/Chess/ChessGame.hpp"
 #include "GameCore/TicTacToe/TicTacToeGame.hpp"
 #include "Lobby/RoomManager.hpp"
 
@@ -136,5 +137,126 @@ TEST_CASE("RoomManager handles draw offers, decline, expiry on move, and resign"
 		REQUIRE(resignRes.gameOver.has_value());
 		CHECK(resignRes.gameOver->winnerSeat == 1);
 		CHECK(resignRes.gameOver->endReason == static_cast<uint8_t>(GameCore::EndReason::Resign));
+	}
+}
+
+TEST_CASE("RoomManager spectator perspective switching filters Fog of War Chess views")
+{
+	RoomManager mgr;
+
+	Games::CreateRoomMsg req;
+	req.gameType = static_cast<uint16_t>(GameCore::GameType::Chess);
+	req.mode = static_cast<uint16_t>(GameCore::ChessMode::FogOfWar);
+	req.opponentKind = Games::OpponentKind::Human;
+	req.preferredSeat = 0;
+
+	const uint32_t roomId = mgr.createRoom("Alice", req).roomInfo->summary.roomId;
+	REQUIRE(mgr.joinRoom(roomId, "Bob").success);
+
+	const auto specRes = mgr.spectateRoom(roomId, "Carol");
+	REQUIRE(specRes.success);
+	REQUIRE(specRes.initialViews.size() == 1);
+
+	auto decodeChessView = [](const std::vector<uint8_t>& data)
+	{
+		GameCore::BinaryReader reader(data);
+		GameCore::ChessView view;
+		REQUIRE(GameCore::ChessView::read(reader, view));
+
+		return view;
+	};
+
+	// Default spectator perspective is omniscient (sees both kings on rank 8 and rank 1)
+	const auto omniView = decodeChessView(specRes.initialViews[0].view.viewData);
+	CHECK(omniView.visible[0 * 8 + 4] == 1);
+	CHECK(omniView.visible[7 * 8 + 4] == 1);
+
+	// Switch to seat 0 (White): sees rank 1 (y=7), cannot see rank 8 (y=0)
+	const auto whiteRes = mgr.setSpectatorPerspective(roomId, "Carol", 0);
+	REQUIRE(whiteRes.success);
+	REQUIRE(whiteRes.views.size() == 1);
+	const auto whiteView = decodeChessView(whiteRes.views[0].view.viewData);
+	CHECK(whiteView.visible[7 * 8 + 4] == 1);
+	CHECK(whiteView.visible[0 * 8 + 4] == 0);
+
+	// Switch to seat 1 (Black): sees rank 8 (y=0), cannot see rank 1 (y=7)
+	const auto blackRes = mgr.setSpectatorPerspective(roomId, "Carol", 1);
+	REQUIRE(blackRes.success);
+	REQUIRE(blackRes.views.size() == 1);
+	const auto blackView = decodeChessView(blackRes.views[0].view.viewData);
+	CHECK(blackView.visible[0 * 8 + 4] == 1);
+	CHECK(blackView.visible[7 * 8 + 4] == 0);
+
+	// Seated players cannot call setSpectatorPerspective, and out-of-range seats fail
+	CHECK_FALSE(mgr.setSpectatorPerspective(roomId, "Alice", 0).success);
+	CHECK_FALSE(mgr.setSpectatorPerspective(roomId, "Carol", 5).success);
+}
+
+TEST_CASE("RoomManager handles human and AI rematch with seat swap while keeping spectators")
+{
+	RoomManager mgr;
+
+	SUBCASE("Human rematch swaps seats on accept and keeps spectators")
+	{
+		Games::CreateRoomMsg req;
+		req.gameType = static_cast<uint16_t>(GameCore::GameType::TicTacToe);
+		req.mode = 0;
+		req.opponentKind = Games::OpponentKind::Human;
+		req.preferredSeat = 0;
+
+		const uint32_t roomId = mgr.createRoom("Alice", req).roomInfo->summary.roomId;
+		REQUIRE(mgr.joinRoom(roomId, "Bob").success);
+		REQUIRE(mgr.spectateRoom(roomId, "Carol").success);
+
+		// Cannot offer rematch while game is still playing
+		CHECK_FALSE(mgr.offerRematch(roomId, "Alice").success);
+
+		// Finish game via resign
+		REQUIRE(mgr.resign(roomId, "Alice").success);
+
+		// Offer rematch -> pending
+		const auto offer = mgr.offerRematch(roomId, "Alice");
+		REQUIRE(offer.success);
+		REQUIRE(offer.requestState.has_value());
+		CHECK(offer.requestState->kind == Games::RequestKind::Rematch);
+		CHECK(offer.requestState->status == Games::RequestStatus::Pending);
+
+		// Requester cannot accept own rematch
+		CHECK_FALSE(mgr.respondToRequest(roomId, "Alice", Games::RequestKind::Rematch, true).success);
+
+		// Bob accepts -> seats swap (Bob is now seat 0, Alice is seat 1), Carol stays spectator
+		const auto acc = mgr.respondToRequest(roomId, "Bob", Games::RequestKind::Rematch, true);
+		REQUIRE(acc.success);
+		REQUIRE(acc.updatedSummary.has_value());
+		CHECK(acc.updatedSummary->status == Games::RoomStatus::Playing);
+		REQUIRE(acc.updatedSummary->seats.size() == 2);
+		CHECK(acc.updatedSummary->seats[0] == "Bob");
+		CHECK(acc.updatedSummary->seats[1] == "Alice");
+		CHECK(acc.updatedSummary->spectatorCount == 1);
+		CHECK(acc.roomInfos.size() == 3); // Bob, Alice, Carol
+		CHECK(acc.views.size() == 3);
+
+		// Bob (now seat 0) can make the opening move of the fresh game
+		CHECK(mgr.submitAction(roomId, "Bob", encodeTttCell(4)).success);
+	}
+
+	SUBCASE("AI rematch starts immediately with swapped seats")
+	{
+		Games::CreateRoomMsg req;
+		req.gameType = static_cast<uint16_t>(GameCore::GameType::TicTacToe);
+		req.mode = 0;
+		req.opponentKind = Games::OpponentKind::Ai;
+		req.preferredSeat = 0;
+		req.aiDifficulty = 1;
+
+		const uint32_t roomId = mgr.createRoom("Alice", req).roomInfo->summary.roomId;
+		REQUIRE(mgr.resign(roomId, "Alice").success);
+
+		const auto rematch = mgr.offerRematch(roomId, "Alice");
+		REQUIRE(rematch.success);
+		REQUIRE(rematch.updatedSummary.has_value());
+		CHECK(rematch.updatedSummary->status == Games::RoomStatus::Playing);
+		CHECK(rematch.updatedSummary->seats[0] == RoomManager::kAiSeatLabel);
+		CHECK(rematch.updatedSummary->seats[1] == "Alice");
 	}
 }
