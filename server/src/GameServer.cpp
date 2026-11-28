@@ -306,11 +306,13 @@ void GameServer::handleAuthentication(uint32_t clientId, net::DataBuffer& body)
 	m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::RoomList, m_roomManager.buildRoomListMessage()));
 
 	// Re-sync any active rooms this user is seated in (reconnect or duplicate-login takeover)
-	const auto reconnect = m_roomManager.handleUserReconnected(op.canonicalUsername);
+	const auto reconnect = m_roomManager.handleUserReconnected(op.canonicalUsername, std::chrono::steady_clock::now());
 	for (const auto& roomInfo : reconnect.rooms)
 		m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::RoomInfo, roomInfo));
 	for (const auto& view : reconnect.views)
 		m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::GameView, view));
+	for (const auto& clk : reconnect.clocks)
+		m_tcpServer.sendMessage(Games::makeProtocolMessage(clientId, Games::MsgType::ClockUpdate, clk));
 }
 
 void GameServer::handleChangePassword(uint32_t clientId, net::DataBuffer& body)
@@ -431,6 +433,16 @@ void GameServer::applyRoomActionResult(uint32_t clientId, uint32_t fallbackRoomI
 		sendToUser(
 			targeted.username,
 			Games::makeProtocolMessage(0, Games::MsgType::GameView, targeted.view));
+	}
+
+	if (res.clockUpdate.has_value())
+	{
+		for (const auto& userKey : res.notifyUsers)
+		{
+			sendToUser(
+				userKey,
+				Games::makeProtocolMessage(0, Games::MsgType::ClockUpdate, *res.clockUpdate));
+		}
 	}
 
 	if (res.completedMatch.has_value())
@@ -612,6 +624,16 @@ void GameServer::applyGameSessionResult(
 			Games::makeProtocolMessage(0, Games::MsgType::GameView, targeted.view));
 	}
 
+	if (res.clockUpdate.has_value())
+	{
+		for (const auto& userKey : res.participants)
+		{
+			sendToUser(
+				userKey,
+				Games::makeProtocolMessage(0, Games::MsgType::ClockUpdate, *res.clockUpdate));
+		}
+	}
+
 	if (res.completedMatch.has_value())
 		m_statsRepository.recordMatch(*res.completedMatch);
 
@@ -675,5 +697,11 @@ void GameServer::tick(std::chrono::steady_clock::time_point now)
 	{
 		const uint32_t roomId = timeoutRes.gameOver.has_value() ? timeoutRes.gameOver->roomId : 0;
 		applyGameSessionResult(0, roomId, timeoutRes, false);
+	}
+
+	for (const auto& clockRes : m_roomManager.checkClockTimeouts(now))
+	{
+		const uint32_t roomId = clockRes.gameOver.has_value() ? clockRes.gameOver->roomId : 0;
+		applyGameSessionResult(0, roomId, clockRes, false);
 	}
 }

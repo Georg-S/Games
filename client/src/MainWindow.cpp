@@ -306,6 +306,12 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 			it->second->applyGameOver(msg);
 	});
 
+	connect(m_networkClient.get(), &NetworkClient::clockUpdated, this, [this](const Games::ClockUpdateMsg& msg)
+	{
+		if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())
+			it->second->applyClockUpdate(msg);
+	});
+
 	connect(m_networkClient.get(), &NetworkClient::actionRejected, this, [this](const Games::ActionRejectedMsg& msg)
 	{
 		if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QString>
+#include <QTimer>
 #include <QWidget>
 
 #include <cstdint>
@@ -31,6 +33,7 @@ public:
 	void updateRoomSummary(const Games::RoomSummary& summary);
 	void applyGameView(const Games::GameViewMsg& msg);
 	void applyGameOver(const Games::GameOverMsg& msg);
+	void applyClockUpdate(const Games::ClockUpdateMsg& msg);
 	void showActionRejected(const QString& reason);
 	void applyRequestState(const Games::RequestStateMsg& msg);
 
@@ -52,10 +55,12 @@ protected:
 
 private:
 	void refreshSidePanel();
+	void refreshClockDisplay();
 	void refreshPerspectiveCombo();
 	void updateWindowTitle();
 	QString seatLabel(int seat) const;
 	QString seatDisplayName(int seat) const;
+	static QString formatClockMs(uint32_t ms);
 	static QString formatEndReason(uint8_t endReason);
 	static QString formatRequestKind(Games::RequestKind kind);
 
@@ -69,6 +74,11 @@ private:
 	bool m_gameOver = false;
 	bool m_skipClosePrompt = false;
 	std::optional<Games::RequestKind> m_incomingRequestKind;
+
+	std::vector<uint32_t> m_clockBaseMs;
+	int m_clockActiveSeat = -1;
+	QElapsedTimer m_clockElapsed;
+	QTimer m_clockTimer;
 
 	GameView* m_gameView = nullptr;
 };

@@ -33,6 +33,15 @@ GameWindow::GameWindow(
 	m_ui->feedbackLabel->hide();
 	m_ui->perspectiveContainer->setVisible(m_isSpectator);
 	m_ui->rematchButton->hide();
+	m_ui->clockContainer->setVisible(m_summary.timeControl.initialSeconds > 0);
+	if (m_summary.timeControl.initialSeconds > 0)
+	{
+		m_clockBaseMs.assign(m_summary.maxSeats, m_summary.timeControl.initialSeconds * 1000u);
+		m_clockActiveSeat = -1;
+	}
+
+	m_clockTimer.setInterval(100);
+	connect(&m_clockTimer, &QTimer::timeout, this, &GameWindow::refreshClockDisplay);
 
 	// Insert the game-specific board view into boardContainer
 	m_gameView = createGameView(m_summary.gameType, m_ui->boardContainer);
@@ -99,6 +108,7 @@ GameWindow::GameWindow(
 	});
 
 	refreshPerspectiveCombo();
+	refreshClockDisplay();
 	refreshSidePanel();
 }
 
@@ -131,6 +141,7 @@ void GameWindow::applyRoomInfo(const Games::RoomInfoMsg& info)
 
 	updateWindowTitle();
 	refreshPerspectiveCombo();
+	refreshClockDisplay();
 	refreshSidePanel();
 }
 
@@ -141,6 +152,7 @@ void GameWindow::updateRoomSummary(const Games::RoomSummary& summary)
 		m_gameOver = true;
 	updateWindowTitle();
 	refreshPerspectiveCombo();
+	refreshClockDisplay();
 	refreshSidePanel();
 }
 
@@ -169,7 +181,26 @@ void GameWindow::applyGameOver(const Games::GameOverMsg& msg)
 
 	m_ui->resultBanner->setText(bannerText);
 	m_ui->resultBanner->show();
+	m_clockActiveSeat = -1;
+	m_clockTimer.stop();
+	refreshClockDisplay();
 	refreshSidePanel();
+}
+
+void GameWindow::applyClockUpdate(const Games::ClockUpdateMsg& msg)
+{
+	m_clockBaseMs = msg.remainingMs;
+	m_clockActiveSeat = msg.activeSeat;
+	m_clockElapsed.restart();
+
+	const bool hasClock = !m_clockBaseMs.empty();
+	m_ui->clockContainer->setVisible(hasClock);
+	if (hasClock && m_clockActiveSeat >= 0 && !m_gameOver)
+		m_clockTimer.start();
+	else
+		m_clockTimer.stop();
+
+	refreshClockDisplay();
 }
 
 void GameWindow::showActionRejected(const QString& reason)
@@ -318,6 +349,56 @@ void GameWindow::refreshSidePanel()
 	}
 	m_ui->rematchButton->setVisible(!m_isSpectator && isFinished);
 	m_ui->rematchButton->setEnabled(!m_isSpectator && isFinished && allSeatsFilled);
+}
+
+void GameWindow::refreshClockDisplay()
+{
+	if (m_clockBaseMs.size() < 2)
+		return;
+
+	const qint64 elapsed = (m_clockActiveSeat >= 0 && m_clockElapsed.isValid() && !m_gameOver)
+		? m_clockElapsed.elapsed()
+		: 0;
+
+	QLabel* labels[2] = { m_ui->seat0ClockLabel, m_ui->seat1ClockLabel };
+	for (int seat = 0; seat < 2; ++seat)
+	{
+		uint32_t ms = m_clockBaseMs[static_cast<size_t>(seat)];
+		if (seat == m_clockActiveSeat && elapsed > 0)
+			ms = (static_cast<uint64_t>(elapsed) >= ms) ? 0u : static_cast<uint32_t>(ms - elapsed);
+
+		const bool isTicking = (seat == m_clockActiveSeat && !m_gameOver);
+		const bool isLow = (ms < 30000u);
+		const QString text = QString("%1: %2").arg(seatLabel(seat), formatClockMs(ms));
+		labels[seat]->setText(text);
+
+		QString style = "padding: 4px 6px; border-radius: 4px;";
+		if (isTicking)
+			style += " font-weight: bold; border: 1px solid #2a82da;";
+		else
+			style += " border: 1px solid transparent;";
+		if (isLow)
+			style += " color: #d9534f;";
+		labels[seat]->setStyleSheet(style);
+	}
+}
+
+QString GameWindow::formatClockMs(uint32_t ms)
+{
+	if (ms < 20000u)
+	{
+		const uint32_t totalTenths = (ms + 99u) / 100u;
+		const uint32_t secs = totalTenths / 10u;
+		const uint32_t tenths = totalTenths % 10u;
+
+		return QString("0:%1.%2").arg(secs, 2, 10, QChar('0')).arg(tenths);
+	}
+
+	const uint32_t totalSecs = (ms + 999u) / 1000u;
+	const uint32_t mins = totalSecs / 60u;
+	const uint32_t secs = totalSecs % 60u;
+
+	return QString("%1:%2").arg(mins, 2, 10, QChar('0')).arg(secs, 2, 10, QChar('0'));
 }
 
 void GameWindow::refreshPerspectiveCombo()

@@ -6,6 +6,11 @@
 #include "GameCore/BinaryIO.hpp"
 #include "GameCore/GameCatalog.hpp"
 
+bool LobbyRoom::hasClock() const
+{
+	return timeControl.initialSeconds > 0;
+}
+
 Games::RoomSummary LobbyRoom::toSummary() const
 {
 	Games::RoomSummary summary;
@@ -123,7 +128,11 @@ RoomActionResult RoomManager::createRoom(const std::string& hostUsername, const 
 	res.roomInfo = Games::RoomInfoMsg{ summary, static_cast<int8_t>(hostSeat), false };
 	res.updatedSummary = summary;
 	if (it->second.game)
+	{
 		res.initialViews = buildAllParticipantViews(it->second);
+		res.clockUpdate = buildClockUpdate(it->second, std::chrono::steady_clock::now());
+		res.notifyUsers = collectHumanParticipants(it->second);
+	}
 
 	return res;
 }
@@ -183,7 +192,11 @@ RoomActionResult RoomManager::joinRoom(uint32_t roomId, const std::string& usern
 	res.roomInfo = Games::RoomInfoMsg{ summary, static_cast<int8_t>(openSeat), false };
 	res.updatedSummary = summary;
 	if (room.game)
+	{
 		res.initialViews = buildAllParticipantViews(room);
+		res.clockUpdate = buildClockUpdate(room, std::chrono::steady_clock::now());
+		res.notifyUsers = collectHumanParticipants(room);
+	}
 
 	return res;
 }
@@ -214,6 +227,8 @@ RoomActionResult RoomManager::spectateRoom(uint32_t roomId, const std::string& u
 			userKey,
 			buildViewFor(room, GameCore::Perspective::omniscient())
 		});
+		res.clockUpdate = buildClockUpdate(room, std::chrono::steady_clock::now());
+		res.notifyUsers = { userKey };
 	}
 
 	return res;
@@ -253,10 +268,12 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 		room.status = Games::RoomStatus::Finished;
 		room.pendingRequest.reset();
 		clearDisconnectTimers(room);
+		stopClock(room);
 		++room.stateGeneration;
 		room.botJobInFlight = false;
 		res.gameOver = buildGameOver(roomId, *room.game->result());
 		res.completedMatch = buildCompletedMatch(room, *room.game->result());
+		res.clockUpdate = buildClockUpdate(room, std::chrono::steady_clock::now());
 		res.notifyUsers = collectHumanParticipants(room);
 		res.initialViews = buildAllParticipantViews(room);
 	}
@@ -287,7 +304,8 @@ RoomActionResult RoomManager::leaveRoom(uint32_t roomId, const std::string& user
 GameSessionResult RoomManager::submitAction(
 	uint32_t roomId,
 	const std::string& username,
-	const std::vector<uint8_t>& actionData)
+	const std::vector<uint8_t>& actionData,
+	std::chrono::steady_clock::time_point now)
 {
 	const auto it = m_rooms.find(roomId);
 	if (it == m_rooms.end())
@@ -301,12 +319,61 @@ GameSessionResult RoomManager::submitAction(
 	if (seat < 0)
 		return { false, "Only seated players can perform actions." };
 
+	const int prevActiveSeat = room.game->currentSeat();
+	uint64_t elapsedMs = 0;
+	if (room.hasClock() && room.clockRunning && prevActiveSeat >= 0
+		&& prevActiveSeat < static_cast<int>(room.clockRemainingMs.size()))
+	{
+		if (now > room.lastClockTimestamp)
+		{
+			elapsedMs = static_cast<uint64_t>(
+				std::chrono::duration_cast<std::chrono::milliseconds>(now - room.lastClockTimestamp).count());
+		}
+
+		// If the active seat's clock already expired before this move arrived, forfeit on timeout
+		if (prevActiveSeat == seat && elapsedMs >= room.clockRemainingMs[prevActiveSeat])
+		{
+			room.clockRemainingMs[prevActiveSeat] = 0;
+			room.game->forfeit(prevActiveSeat, GameCore::EndReason::Timeout);
+			room.status = Games::RoomStatus::Finished;
+			clearDisconnectTimers(room);
+			stopClock(room);
+			++room.stateGeneration;
+			room.botJobInFlight = false;
+
+			GameSessionResult res;
+			res.success = true;
+			res.participants = collectHumanParticipants(room);
+			if (const auto gameResult = room.game->result(); gameResult.has_value())
+			{
+				res.gameOver = buildGameOver(roomId, *gameResult);
+				res.completedMatch = buildCompletedMatch(room, *gameResult);
+			}
+			res.clockUpdate = buildClockUpdate(room, now);
+			res.updatedSummary = room.toSummary();
+			res.views = buildAllParticipantViews(room);
+
+			return res;
+		}
+	}
+
+	const std::vector<uint32_t> clocksBefore = room.clockRemainingMs;
 	auto snapshotBefore = room.game->clone();
 	GameCore::BinaryReader reader(actionData);
 	if (!room.game->applyAction(seat, reader))
 		return { false, "Illegal action." };
 
-	room.history.push_back(GameHistoryEntry{ std::move(snapshotBefore), seat });
+	// Deduct elapsed time and apply Fischer increment if the acting seat had an active clock
+	if (room.hasClock() && room.clockRunning && prevActiveSeat == seat
+		&& seat < static_cast<int>(room.clockRemainingMs.size()))
+	{
+		const uint32_t rem = room.clockRemainingMs[seat];
+		room.clockRemainingMs[seat] = (elapsedMs >= rem) ? 0u : static_cast<uint32_t>(rem - elapsedMs);
+		if (!room.game->result().has_value())
+			room.clockRemainingMs[seat] += room.timeControl.incrementSeconds * 1000u;
+	}
+
+	room.history.push_back(GameHistoryEntry{ std::move(snapshotBefore), seat, clocksBefore });
 	++room.stateGeneration;
 	room.botJobInFlight = false;
 
@@ -330,11 +397,17 @@ GameSessionResult RoomManager::submitAction(
 	{
 		room.status = Games::RoomStatus::Finished;
 		clearDisconnectTimers(room);
+		stopClock(room);
 		res.gameOver = buildGameOver(roomId, *gameResult);
 		res.completedMatch = buildCompletedMatch(room, *gameResult);
 		res.updatedSummary = room.toSummary();
 	}
+	else
+	{
+		syncClockState(room, now);
+	}
 
+	res.clockUpdate = buildClockUpdate(room, now);
 	res.views = buildAllParticipantViews(room);
 
 	return res;
@@ -357,6 +430,7 @@ GameSessionResult RoomManager::resign(uint32_t roomId, const std::string& userna
 	room.game->forfeit(seat, GameCore::EndReason::Resign);
 	room.status = Games::RoomStatus::Finished;
 	clearDisconnectTimers(room);
+	stopClock(room);
 	++room.stateGeneration;
 	room.botJobInFlight = false;
 
@@ -381,6 +455,7 @@ GameSessionResult RoomManager::resign(uint32_t roomId, const std::string& userna
 		res.completedMatch = buildCompletedMatch(room, *gameResult);
 	}
 
+	res.clockUpdate = buildClockUpdate(room, std::chrono::steady_clock::now());
 	res.updatedSummary = room.toSummary();
 	res.views = buildAllParticipantViews(room);
 
@@ -435,7 +510,10 @@ GameSessionResult RoomManager::offerDraw(uint32_t roomId, const std::string& use
 	return res;
 }
 
-GameSessionResult RoomManager::requestTakeback(uint32_t roomId, const std::string& username)
+GameSessionResult RoomManager::requestTakeback(
+	uint32_t roomId,
+	const std::string& username,
+	std::chrono::steady_clock::time_point now)
 {
 	const auto it = m_rooms.find(roomId);
 	if (it == m_rooms.end())
@@ -465,11 +543,14 @@ GameSessionResult RoomManager::requestTakeback(uint32_t roomId, const std::strin
 			if (entry.actingSeat == seat)
 			{
 				room.game = std::move(entry.snapshot);
+				if (room.hasClock() && !entry.clockRemainingMs.empty())
+					room.clockRemainingMs = std::move(entry.clockRemainingMs);
 				break;
 			}
 		}
 		++room.stateGeneration;
 		room.botJobInFlight = false;
+		syncClockState(room, now);
 
 		GameSessionResult res;
 		res.success = true;
@@ -480,6 +561,7 @@ GameSessionResult RoomManager::requestTakeback(uint32_t roomId, const std::strin
 			Games::RequestStatus::Accepted,
 			username
 		};
+		res.clockUpdate = buildClockUpdate(room, now);
 		res.views = buildAllParticipantViews(room);
 
 		return res;
@@ -500,7 +582,10 @@ GameSessionResult RoomManager::requestTakeback(uint32_t roomId, const std::strin
 	return res;
 }
 
-GameSessionResult RoomManager::offerRematch(uint32_t roomId, const std::string& username)
+GameSessionResult RoomManager::offerRematch(
+	uint32_t roomId,
+	const std::string& username,
+	std::chrono::steady_clock::time_point now)
 {
 	const auto it = m_rooms.find(roomId);
 	if (it == m_rooms.end())
@@ -536,7 +621,7 @@ GameSessionResult RoomManager::offerRematch(uint32_t roomId, const std::string& 
 			Games::RequestStatus::Accepted,
 			username
 		};
-		startRematchInRoom(room, res);
+		startRematchInRoom(room, res, now);
 
 		return res;
 	}
@@ -556,7 +641,8 @@ GameSessionResult RoomManager::respondToRequest(
 	uint32_t roomId,
 	const std::string& username,
 	Games::RequestKind kind,
-	bool accept)
+	bool accept,
+	std::chrono::steady_clock::time_point now)
 {
 	const auto it = m_rooms.find(roomId);
 	if (it == m_rooms.end())
@@ -610,11 +696,13 @@ GameSessionResult RoomManager::respondToRequest(
 		room.game->agreeDraw();
 		room.status = Games::RoomStatus::Finished;
 		clearDisconnectTimers(room);
+		stopClock(room);
 		if (const auto gameResult = room.game->result(); gameResult.has_value())
 		{
 			res.gameOver = buildGameOver(roomId, *gameResult);
 			res.completedMatch = buildCompletedMatch(room, *gameResult);
 		}
+		res.clockUpdate = buildClockUpdate(room, now);
 		res.updatedSummary = room.toSummary();
 		res.views = buildAllParticipantViews(room);
 	}
@@ -628,11 +716,15 @@ GameSessionResult RoomManager::respondToRequest(
 			if (entry.actingSeat == req.requesterSeat)
 			{
 				room.game = std::move(entry.snapshot);
+				if (room.hasClock() && !entry.clockRemainingMs.empty())
+					room.clockRemainingMs = std::move(entry.clockRemainingMs);
 				break;
 			}
 		}
 		++room.stateGeneration;
 		room.botJobInFlight = false;
+		syncClockState(room, now);
+		res.clockUpdate = buildClockUpdate(room, now);
 		res.views = buildAllParticipantViews(room);
 	}
 	else if (req.kind == Games::RequestKind::Rematch)
@@ -642,7 +734,7 @@ GameSessionResult RoomManager::respondToRequest(
 			if (s.empty())
 				return { false, "Cannot start a rematch because an opponent has left the room." };
 		}
-		startRematchInRoom(room, res);
+		startRematchInRoom(room, res, now);
 	}
 
 	return res;
@@ -719,7 +811,9 @@ std::vector<BotJob> RoomManager::collectDueBotJobs()
 	return jobs;
 }
 
-GameSessionResult RoomManager::applyBotAction(const BotResult& result)
+GameSessionResult RoomManager::applyBotAction(
+	const BotResult& result,
+	std::chrono::steady_clock::time_point now)
 {
 	const auto it = m_rooms.find(result.roomId);
 	if (it == m_rooms.end())
@@ -735,12 +829,26 @@ GameSessionResult RoomManager::applyBotAction(const BotResult& result)
 
 	room.botJobInFlight = false;
 
+	const std::vector<uint32_t> clocksBefore = room.clockRemainingMs;
 	auto snapshotBefore = room.game->clone();
 	GameCore::BinaryReader reader(result.actionData);
 	if (!room.game->applyAction(result.aiSeat, reader))
 		return { false, "AI produced an illegal action." };
 
-	room.history.push_back(GameHistoryEntry{ std::move(snapshotBefore), result.aiSeat });
+	if (room.hasClock() && room.clockRunning && result.aiSeat >= 0
+		&& result.aiSeat < static_cast<int>(room.clockRemainingMs.size()))
+	{
+		const uint64_t elapsedMs = (now > room.lastClockTimestamp)
+			? static_cast<uint64_t>(
+				std::chrono::duration_cast<std::chrono::milliseconds>(now - room.lastClockTimestamp).count())
+			: 0u;
+		const uint32_t rem = room.clockRemainingMs[result.aiSeat];
+		room.clockRemainingMs[result.aiSeat] = (elapsedMs >= rem) ? 0u : static_cast<uint32_t>(rem - elapsedMs);
+		if (!room.game->result().has_value())
+			room.clockRemainingMs[result.aiSeat] += room.timeControl.incrementSeconds * 1000u;
+	}
+
+	room.history.push_back(GameHistoryEntry{ std::move(snapshotBefore), result.aiSeat, clocksBefore });
 	++room.stateGeneration;
 
 	GameSessionResult res;
@@ -751,11 +859,17 @@ GameSessionResult RoomManager::applyBotAction(const BotResult& result)
 	{
 		room.status = Games::RoomStatus::Finished;
 		clearDisconnectTimers(room);
+		stopClock(room);
 		res.gameOver = buildGameOver(result.roomId, *gameResult);
 		res.completedMatch = buildCompletedMatch(room, *gameResult);
 		res.updatedSummary = room.toSummary();
 	}
+	else
+	{
+		syncClockState(room, now);
+	}
 
+	res.clockUpdate = buildClockUpdate(room, now);
 	res.views = buildAllParticipantViews(room);
 
 	return res;
@@ -824,7 +938,9 @@ RoomManager::DisconnectCleanup RoomManager::handleUserDisconnected(
 	return cleanup;
 }
 
-RoomManager::ReconnectSnapshot RoomManager::handleUserReconnected(const std::string& username)
+RoomManager::ReconnectSnapshot RoomManager::handleUserReconnected(
+	const std::string& username,
+	std::chrono::steady_clock::time_point now)
 {
 	ReconnectSnapshot snapshot;
 	const std::string userKey = Games::toLower(username);
@@ -857,6 +973,8 @@ RoomManager::ReconnectSnapshot RoomManager::handleUserReconnected(const std::str
 			false
 		});
 		snapshot.views.push_back(buildViewFor(room, GameCore::Perspective::seat(seat)));
+		if (auto clk = buildClockUpdate(room, now); clk.has_value())
+			snapshot.clocks.push_back(std::move(*clk));
 	}
 
 	return snapshot;
@@ -904,6 +1022,7 @@ std::vector<GameSessionResult> RoomManager::checkDisconnectTimeouts(std::chrono:
 		room.game->forfeit(timedOutSeat, GameCore::EndReason::Disconnect);
 		room.status = Games::RoomStatus::Finished;
 		clearDisconnectTimers(room);
+		stopClock(room);
 		++room.stateGeneration;
 		room.botJobInFlight = false;
 
@@ -928,6 +1047,87 @@ std::vector<GameSessionResult> RoomManager::checkDisconnectTimeouts(std::chrono:
 			res.completedMatch = buildCompletedMatch(room, *gameResult);
 		}
 
+		res.clockUpdate = buildClockUpdate(room, now);
+		res.updatedSummary = room.toSummary();
+		res.views = buildAllParticipantViews(room);
+		results.push_back(std::move(res));
+	}
+
+	return results;
+}
+
+std::vector<GameSessionResult> RoomManager::checkClockTimeouts(std::chrono::steady_clock::time_point now)
+{
+	std::vector<GameSessionResult> results;
+	if (m_roomsWithActiveClocks.empty())
+		return results;
+
+	const std::vector<uint32_t> candidateRooms(
+		m_roomsWithActiveClocks.begin(),
+		m_roomsWithActiveClocks.end());
+
+	for (uint32_t roomId : candidateRooms)
+	{
+		const auto it = m_rooms.find(roomId);
+		if (it == m_rooms.end())
+		{
+			m_roomsWithActiveClocks.erase(roomId);
+			continue;
+		}
+
+		LobbyRoom& room = it->second;
+		if (!room.hasClock() || !room.clockRunning || room.status != Games::RoomStatus::Playing
+			|| !room.game || room.game->result().has_value())
+		{
+			stopClock(room);
+			continue;
+		}
+
+		const int activeSeat = room.game->currentSeat();
+		if (activeSeat < 0 || activeSeat >= static_cast<int>(room.clockRemainingMs.size()))
+		{
+			stopClock(room);
+			continue;
+		}
+
+		if (now <= room.lastClockTimestamp)
+			continue;
+
+		const uint64_t elapsedMs = static_cast<uint64_t>(
+			std::chrono::duration_cast<std::chrono::milliseconds>(now - room.lastClockTimestamp).count());
+		if (elapsedMs < room.clockRemainingMs[activeSeat])
+			continue;
+
+		room.clockRemainingMs[activeSeat] = 0;
+		room.game->forfeit(activeSeat, GameCore::EndReason::Timeout);
+		room.status = Games::RoomStatus::Finished;
+		clearDisconnectTimers(room);
+		stopClock(room);
+		++room.stateGeneration;
+		room.botJobInFlight = false;
+
+		GameSessionResult res;
+		res.success = true;
+		res.participants = collectHumanParticipants(room);
+
+		if (room.pendingRequest.has_value())
+		{
+			res.requestState = Games::RequestStateMsg{
+				room.roomId,
+				room.pendingRequest->kind,
+				Games::RequestStatus::Expired,
+				room.pendingRequest->requesterUsername
+			};
+			room.pendingRequest.reset();
+		}
+
+		if (const auto gameResult = room.game->result(); gameResult.has_value())
+		{
+			res.gameOver = buildGameOver(room.roomId, *gameResult);
+			res.completedMatch = buildCompletedMatch(room, *gameResult);
+		}
+
+		res.clockUpdate = buildClockUpdate(room, now);
 		res.updatedSummary = room.toSummary();
 		res.views = buildAllParticipantViews(room);
 		results.push_back(std::move(res));
@@ -981,6 +1181,7 @@ void RoomManager::unindexUserFromRoom(const std::string& userKey, uint32_t roomI
 void RoomManager::unindexRoom(const LobbyRoom& room)
 {
 	m_roomsWithDisconnectTimers.erase(room.roomId);
+	m_roomsWithActiveClocks.erase(room.roomId);
 	for (const auto& seat : room.seats)
 	{
 		if (!seat.empty() && seat != kAiSeatLabel)
@@ -994,6 +1195,66 @@ void RoomManager::clearDisconnectTimers(LobbyRoom& room)
 {
 	room.disconnectedDeadlines.clear();
 	m_roomsWithDisconnectTimers.erase(room.roomId);
+}
+
+void RoomManager::syncClockState(LobbyRoom& room, std::chrono::steady_clock::time_point now)
+{
+	if (!room.hasClock() || room.status != Games::RoomStatus::Playing || !room.game || room.game->result().has_value())
+	{
+		stopClock(room);
+
+		return;
+	}
+
+	const int curSeat = room.game->currentSeat();
+	if (curSeat >= 0 && curSeat < static_cast<int>(room.clockRemainingMs.size()))
+	{
+		room.lastClockTimestamp = now;
+		room.clockRunning = true;
+		m_roomsWithActiveClocks.insert(room.roomId);
+	}
+	else
+	{
+		// Paused during simultaneous setup phases (e.g. Trap Chess bomb placement)
+		stopClock(room);
+	}
+}
+
+void RoomManager::stopClock(LobbyRoom& room)
+{
+	room.clockRunning = false;
+	m_roomsWithActiveClocks.erase(room.roomId);
+}
+
+std::optional<Games::ClockUpdateMsg> RoomManager::buildClockUpdate(
+	const LobbyRoom& room,
+	std::chrono::steady_clock::time_point now) const
+{
+	if (!room.hasClock() || room.clockRemainingMs.empty())
+		return std::nullopt;
+
+	Games::ClockUpdateMsg msg;
+	msg.roomId = room.roomId;
+	msg.remainingMs = room.clockRemainingMs;
+	msg.activeSeat = -1;
+
+	if (room.clockRunning && room.status == Games::RoomStatus::Playing && room.game && !room.game->result().has_value())
+	{
+		const int curSeat = room.game->currentSeat();
+		if (curSeat >= 0 && curSeat < static_cast<int>(msg.remainingMs.size()))
+		{
+			msg.activeSeat = static_cast<int8_t>(curSeat);
+			if (now > room.lastClockTimestamp)
+			{
+				const uint64_t elapsedMs = static_cast<uint64_t>(
+					std::chrono::duration_cast<std::chrono::milliseconds>(now - room.lastClockTimestamp).count());
+				const uint32_t rem = msg.remainingMs[curSeat];
+				msg.remainingMs[curSeat] = (elapsedMs >= rem) ? 0u : static_cast<uint32_t>(rem - elapsedMs);
+			}
+		}
+	}
+
+	return msg;
 }
 
 bool RoomManager::isUserInRoom(const LobbyRoom& room, const std::string& userKey) const
@@ -1041,7 +1302,7 @@ bool RoomManager::hasHistoryForSeat(const LobbyRoom& room, int seat) const
 	return false;
 }
 
-void RoomManager::startGameInRoom(LobbyRoom& room)
+void RoomManager::startGameInRoom(LobbyRoom& room, std::chrono::steady_clock::time_point now)
 {
 	const GameCore::GameModeId modeId{ static_cast<GameCore::GameType>(room.gameType), room.mode };
 	room.game = GameCore::GameCatalog::instance().createGame(modeId);
@@ -1051,15 +1312,24 @@ void RoomManager::startGameInRoom(LobbyRoom& room)
 	++room.stateGeneration;
 	room.botJobInFlight = false;
 	room.status = Games::RoomStatus::Playing;
+
+	if (room.hasClock())
+		room.clockRemainingMs.assign(room.seats.size(), room.timeControl.initialSeconds * 1000u);
+	else
+		room.clockRemainingMs.clear();
+	syncClockState(room, now);
 }
 
-void RoomManager::startRematchInRoom(LobbyRoom& room, GameSessionResult& res)
+void RoomManager::startRematchInRoom(
+	LobbyRoom& room,
+	GameSessionResult& res,
+	std::chrono::steady_clock::time_point now)
 {
 	// Rotate seats so players alternate who goes first (for 2-player games, swaps seats 0 and 1)
 	if (room.seats.size() > 1)
 		std::rotate(room.seats.begin(), room.seats.begin() + 1, room.seats.end());
 
-	startGameInRoom(room);
+	startGameInRoom(room, now);
 
 	const Games::RoomSummary summary = room.toSummary();
 	for (int i = 0; i < static_cast<int>(room.seats.size()); ++i)
@@ -1080,6 +1350,7 @@ void RoomManager::startRematchInRoom(LobbyRoom& room, GameSessionResult& res)
 		});
 	}
 
+	res.clockUpdate = buildClockUpdate(room, now);
 	res.updatedSummary = summary;
 	res.views = buildAllParticipantViews(room);
 }

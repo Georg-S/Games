@@ -9,6 +9,8 @@
 class QComboBox;
 class QLabel;
 class QPushButton;
+class QSpinBox;
+class QWidget;
 
 /// Modal dialog for configuring and creating a new game room from the server's GameCatalog.
 class CreateRoomDialog : public QDialog
@@ -24,6 +26,7 @@ private:
 	void populateModesForSelectedGame();
 	void updateSelectedModeDetails();
 	void updateDifficultyVisibility();
+	void updateClockVisibility();
 	const Games::CatalogEntry* currentEntry() const;
 
 	std::vector<Games::CatalogEntry> m_entries;
@@ -33,5 +36,9 @@ private:
 	QComboBox* m_opponentCombo = nullptr;
 	QComboBox* m_difficultyCombo = nullptr;
 	QComboBox* m_sideCombo = nullptr;
+	QComboBox* m_clockCombo = nullptr;
+	QWidget* m_customClockRow = nullptr;
+	QSpinBox* m_customMinutesSpin = nullptr;
+	QSpinBox* m_customIncrementSpin = nullptr;
 	QPushButton* m_createButton = nullptr;
 };

@@ -1,5 +1,7 @@
 #include "doctest.h"
 
+#include <chrono>
+
 #include "GameCore/BinaryIO.hpp"
 #include "GameCore/Chess/ChessGame.hpp"
 #include "GameCore/TicTacToe/TicTacToeGame.hpp"
@@ -259,4 +261,69 @@ TEST_CASE("RoomManager handles human and AI rematch with seat swap while keeping
 		CHECK(rematch.updatedSummary->seats[0] == RoomManager::kAiSeatLabel);
 		CHECK(rematch.updatedSummary->seats[1] == "Alice");
 	}
+}
+
+TEST_CASE("RoomManager chess clock deducts elapsed time, applies increment, restores on takeback, and forfeits on flag")
+{
+	RoomManager mgr;
+
+	Games::CreateRoomMsg req;
+	req.gameType = static_cast<uint16_t>(GameCore::GameType::Chess);
+	req.mode = static_cast<uint16_t>(GameCore::ChessMode::Normal);
+	req.opponentKind = Games::OpponentKind::Human;
+	req.preferredSeat = 0;
+	req.timeControl = { 60, 2 }; // 1+2
+
+	const auto created = mgr.createRoom("Alice", req);
+	REQUIRE(created.success);
+	const uint32_t roomId = created.roomInfo->summary.roomId;
+
+	const auto joined = mgr.joinRoom(roomId, "Bob");
+	REQUIRE(joined.success);
+	REQUIRE(joined.clockUpdate.has_value());
+	REQUIRE(joined.clockUpdate->remainingMs.size() == 2);
+	CHECK(joined.clockUpdate->remainingMs[0] == 60000);
+	CHECK(joined.clockUpdate->remainingMs[1] == 60000);
+	CHECK(joined.clockUpdate->activeSeat == 0);
+
+	auto encodeChessMove = [](int fx, int fy, int tx, int ty)
+	{
+		GameCore::BinaryWriter writer;
+		GameCore::ChessAction::makeMove(fx, fy, tx, ty).write(writer);
+
+		return writer.takeData();
+	};
+
+	// White plays e2->e4 (4,6 -> 4,4) after 5 seconds: remaining = 60000 - 5000 + 2000 = 57000 (approx)
+	const auto tStart = std::chrono::steady_clock::now();
+	const auto tMove1 = tStart + std::chrono::seconds(5);
+	const auto m1 = mgr.submitAction(roomId, "Alice", encodeChessMove(4, 6, 4, 4), tMove1);
+	REQUIRE(m1.success);
+	REQUIRE(m1.clockUpdate.has_value());
+	CHECK(m1.clockUpdate->activeSeat == 1);
+	CHECK(m1.clockUpdate->remainingMs[0] <= 57500);
+	CHECK(m1.clockUpdate->remainingMs[0] >= 56500);
+	CHECK(m1.clockUpdate->remainingMs[1] == 60000);
+
+	// Takeback restores White's clock back to 60000
+	REQUIRE(mgr.requestTakeback(roomId, "Alice", tMove1 + std::chrono::seconds(2)).success);
+	const auto tb = mgr.respondToRequest(roomId, "Bob", Games::RequestKind::Takeback, true, tMove1 + std::chrono::seconds(3));
+	REQUIRE(tb.success);
+	REQUIRE(tb.clockUpdate.has_value());
+	CHECK(tb.clockUpdate->activeSeat == 0);
+	CHECK(tb.clockUpdate->remainingMs[0] == 60000);
+
+	// White flags after 61 seconds without moving
+	const auto tFlag = tMove1 + std::chrono::seconds(64);
+	const auto timeouts = mgr.checkClockTimeouts(tFlag);
+	REQUIRE(timeouts.size() == 1);
+	REQUIRE(timeouts[0].gameOver.has_value());
+	CHECK(timeouts[0].gameOver->winnerSeat == 1);
+	CHECK(timeouts[0].gameOver->endReason == static_cast<uint8_t>(GameCore::EndReason::Timeout));
+	REQUIRE(timeouts[0].completedMatch.has_value());
+	CHECK(timeouts[0].completedMatch->winnerSeat == 1);
+	CHECK(timeouts[0].completedMatch->endReason == GameCore::EndReason::Timeout);
+	REQUIRE(timeouts[0].clockUpdate.has_value());
+	CHECK(timeouts[0].clockUpdate->remainingMs[0] == 0);
+	CHECK(timeouts[0].clockUpdate->activeSeat == -1);
 }

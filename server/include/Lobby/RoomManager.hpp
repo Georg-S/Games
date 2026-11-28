@@ -41,7 +41,8 @@ struct RoomActionResult
 	std::vector<TargetedGameView> initialViews;
 	std::optional<Games::GameOverMsg> gameOver;
 	std::optional<CompletedMatch> completedMatch;
-	std::vector<std::string> notifyUsers; // participants to notify with GameOver
+	std::optional<Games::ClockUpdateMsg> clockUpdate;
+	std::vector<std::string> notifyUsers; // participants to notify with GameOver / ClockUpdate
 };
 
 /// Outcome of an in-game action, resign, or draw/takeback request.
@@ -54,6 +55,7 @@ struct GameSessionResult
 	std::vector<TargetedGameView> views;
 	std::optional<Games::GameOverMsg> gameOver;
 	std::optional<CompletedMatch> completedMatch;
+	std::optional<Games::ClockUpdateMsg> clockUpdate;
 	std::optional<Games::RequestStateMsg> requestState;
 	std::optional<Games::RoomSummary> updatedSummary;
 };
@@ -63,6 +65,7 @@ struct GameHistoryEntry
 {
 	std::unique_ptr<GameCore::IGame> snapshot;
 	int actingSeat = 0;
+	std::vector<uint32_t> clockRemainingMs;
 };
 
 /// Active draw or takeback request awaiting the opponent's response.
@@ -95,7 +98,11 @@ struct LobbyRoom
 	uint64_t stateGeneration = 0;
 	bool botJobInFlight = false;
 	std::map<int, std::chrono::steady_clock::time_point> disconnectedDeadlines;
+	std::vector<uint32_t> clockRemainingMs;
+	std::chrono::steady_clock::time_point lastClockTimestamp{};
+	bool clockRunning = false;
 
+	bool hasClock() const;
 	Games::RoomSummary toSummary() const;
 };
 
@@ -119,18 +126,35 @@ public:
 	RoomActionResult spectateRoom(uint32_t roomId, const std::string& username);
 	RoomActionResult leaveRoom(uint32_t roomId, const std::string& username);
 
-	GameSessionResult submitAction(uint32_t roomId, const std::string& username, const std::vector<uint8_t>& actionData);
+	GameSessionResult submitAction(
+		uint32_t roomId,
+		const std::string& username,
+		const std::vector<uint8_t>& actionData,
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 	GameSessionResult resign(uint32_t roomId, const std::string& username);
 	GameSessionResult offerDraw(uint32_t roomId, const std::string& username);
-	GameSessionResult requestTakeback(uint32_t roomId, const std::string& username);
-	GameSessionResult offerRematch(uint32_t roomId, const std::string& username);
-	GameSessionResult respondToRequest(uint32_t roomId, const std::string& username, Games::RequestKind kind, bool accept);
+	GameSessionResult requestTakeback(
+		uint32_t roomId,
+		const std::string& username,
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+	GameSessionResult offerRematch(
+		uint32_t roomId,
+		const std::string& username,
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+	GameSessionResult respondToRequest(
+		uint32_t roomId,
+		const std::string& username,
+		Games::RequestKind kind,
+		bool accept,
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 	GameSessionResult setSpectatorPerspective(uint32_t roomId, const std::string& username, int8_t seatIndex);
 
 	/// Collects BotJobs for all active rooms where it is currently an AI seat's turn and no job is in flight.
 	std::vector<BotJob> collectDueBotJobs();
 	/// Applies a completed BotResult if its stateGeneration still matches the room; stale results are discarded.
-	GameSessionResult applyBotAction(const BotResult& result);
+	GameSessionResult applyBotAction(
+		const BotResult& result,
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
 	/// Cleans up waiting rooms/spectators and starts disconnect forfeit timers for active games.
 	struct DisconnectCleanup
@@ -147,11 +171,18 @@ public:
 	{
 		std::vector<Games::RoomInfoMsg> rooms;
 		std::vector<Games::GameViewMsg> views;
+		std::vector<Games::ClockUpdateMsg> clocks;
 	};
-	ReconnectSnapshot handleUserReconnected(const std::string& username);
+	ReconnectSnapshot handleUserReconnected(
+		const std::string& username,
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
 	/// Checks all active rooms for expired disconnect forfeit deadlines and forfeits timed-out seats.
 	std::vector<GameSessionResult> checkDisconnectTimeouts(
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+
+	/// Checks all rooms with active chess clocks and forfeits any seat whose clock has reached zero.
+	std::vector<GameSessionResult> checkClockTimeouts(
 		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
 	size_t roomCount() const;
@@ -166,8 +197,13 @@ private:
 	void unindexUserFromRoom(const std::string& userKey, uint32_t roomId);
 	void unindexRoom(const LobbyRoom& room);
 	void clearDisconnectTimers(LobbyRoom& room);
-	void startGameInRoom(LobbyRoom& room);
-	void startRematchInRoom(LobbyRoom& room, GameSessionResult& res);
+	void syncClockState(LobbyRoom& room, std::chrono::steady_clock::time_point now);
+	void stopClock(LobbyRoom& room);
+	std::optional<Games::ClockUpdateMsg> buildClockUpdate(
+		const LobbyRoom& room,
+		std::chrono::steady_clock::time_point now) const;
+	void startGameInRoom(LobbyRoom& room, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+	void startRematchInRoom(LobbyRoom& room, GameSessionResult& res, std::chrono::steady_clock::time_point now);
 	std::vector<std::string> collectHumanParticipants(const LobbyRoom& room) const;
 	std::vector<TargetedGameView> buildAllParticipantViews(const LobbyRoom& room) const;
 	Games::GameViewMsg buildViewFor(const LobbyRoom& room, GameCore::Perspective perspective) const;
@@ -180,4 +216,5 @@ private:
 	std::map<uint32_t, LobbyRoom> m_rooms;
 	std::unordered_map<std::string, std::unordered_set<uint32_t>> m_userRooms; // normalized userKey -> roomIds
 	std::unordered_set<uint32_t> m_roomsWithDisconnectTimers;
+	std::unordered_set<uint32_t> m_roomsWithActiveClocks;
 };

@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QVBoxLayout>
 
 CreateRoomDialog::CreateRoomDialog(QWidget* parent)
@@ -31,12 +32,37 @@ CreateRoomDialog::CreateRoomDialog(QWidget* parent)
 	m_difficultyCombo->setCurrentIndex(1);
 	m_sideCombo = new QComboBox(this);
 
+	m_clockCombo = new QComboBox(this);
+	m_clockCombo->addItem(tr("None"), 0);
+	m_clockCombo->addItem(tr("1+0 (Bullet)"), 1);
+	m_clockCombo->addItem(tr("3+2 (Blitz)"), 2);
+	m_clockCombo->addItem(tr("5+0 (Blitz)"), 3);
+	m_clockCombo->addItem(tr("10+5 (Rapid)"), 4);
+	m_clockCombo->addItem(tr("Custom..."), 5);
+
+	m_customClockRow = new QWidget(this);
+	auto* customLayout = new QHBoxLayout(m_customClockRow);
+	customLayout->setContentsMargins(0, 0, 0, 0);
+	m_customMinutesSpin = new QSpinBox(m_customClockRow);
+	m_customMinutesSpin->setRange(1, 120);
+	m_customMinutesSpin->setValue(5);
+	m_customMinutesSpin->setSuffix(tr(" min"));
+	m_customIncrementSpin = new QSpinBox(m_customClockRow);
+	m_customIncrementSpin->setRange(0, 60);
+	m_customIncrementSpin->setValue(3);
+	m_customIncrementSpin->setSuffix(tr(" s inc"));
+	customLayout->addWidget(m_customMinutesSpin);
+	customLayout->addWidget(m_customIncrementSpin);
+	m_customClockRow->hide();
+
 	form->addRow(tr("Game:"), m_gameCombo);
 	form->addRow(tr("Mode:"), m_modeCombo);
 	form->addRow(tr("Description:"), m_descriptionLabel);
 	form->addRow(tr("Opponent:"), m_opponentCombo);
 	form->addRow(tr("AI Difficulty:"), m_difficultyCombo);
 	form->addRow(tr("Side:"), m_sideCombo);
+	form->addRow(tr("Time Control:"), m_clockCombo);
+	form->addRow(QString(), m_customClockRow);
 	rootLayout->addLayout(form);
 
 	auto* buttons = new QHBoxLayout();
@@ -54,6 +80,8 @@ CreateRoomDialog::CreateRoomDialog(QWidget* parent)
 		[this](int) { updateSelectedModeDetails(); });
 	connect(m_opponentCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
 		[this](int) { updateDifficultyVisibility(); });
+	connect(m_clockCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+		[this](int) { updateClockVisibility(); });
 	connect(m_createButton, &QPushButton::clicked, this, &QDialog::accept);
 	connect(cancelButton, &QPushButton::clicked, this, &QDialog::reject);
 
@@ -122,6 +150,7 @@ void CreateRoomDialog::updateSelectedModeDetails()
 		m_sideCombo->addItem(QString::fromUtf8(entry->seatLabels[i].c_str()), static_cast<int>(i));
 
 	updateDifficultyVisibility();
+	updateClockVisibility();
 }
 
 void CreateRoomDialog::updateDifficultyVisibility()
@@ -151,6 +180,18 @@ void CreateRoomDialog::updateDifficultyVisibility()
 	m_difficultyCombo->setEnabled(entry->aiDifficultyLabels.size() > 1);
 }
 
+void CreateRoomDialog::updateClockVisibility()
+{
+	const auto* entry = currentEntry();
+	const bool supportsClock = (entry != nullptr) && entry->supportsClock;
+	m_clockCombo->setEnabled(supportsClock);
+	if (!supportsClock)
+		m_clockCombo->setCurrentIndex(0);
+
+	const bool isCustom = supportsClock && (m_clockCombo->currentData().toInt() == 5);
+	m_customClockRow->setVisible(isCustom);
+}
+
 const Games::CatalogEntry* CreateRoomDialog::currentEntry() const
 {
 	if (m_modeCombo->currentIndex() < 0)
@@ -175,6 +216,26 @@ Games::CreateRoomMsg CreateRoomDialog::buildRequest() const
 		req.aiDifficulty = (req.opponentKind == Games::OpponentKind::Ai)
 			? static_cast<uint8_t>(m_difficultyCombo->currentData().toInt())
 			: uint8_t{ 0 };
+
+		if (entry->supportsClock)
+		{
+			switch (m_clockCombo->currentData().toInt())
+			{
+			case 1: req.timeControl = { 60, 0 }; break;
+			case 2: req.timeControl = { 180, 2 }; break;
+			case 3: req.timeControl = { 300, 0 }; break;
+			case 4: req.timeControl = { 600, 5 }; break;
+			case 5:
+				req.timeControl = {
+					static_cast<uint32_t>(m_customMinutesSpin->value()) * 60u,
+					static_cast<uint32_t>(m_customIncrementSpin->value())
+				};
+				break;
+			default:
+				req.timeControl = { 0, 0 };
+				break;
+			}
+		}
 	}
 
 	return req;
