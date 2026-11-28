@@ -61,6 +61,9 @@ source_group("\\Qt Files" FILES ${QT_FILES})
 source_group("Other" REGULAR_EXPRESSION "\\.h$|\\.cpp$|\\.stamp$|\\.rule$")
 
 qt_add_executable(GamesClient ${SOURCES} ${HEADERS} ${QT_FILES})
+set_target_properties(GamesClient PROPERTIES
+    WIN32_EXECUTABLE TRUE
+)
 target_include_directories(GamesClient PUBLIC include)
 target_link_libraries(GamesClient PRIVATE Qt6::Widgets GamesCommon GameCore)
 
