@@ -44,7 +44,7 @@ private:
 	void handleSetupClick(const GameCore::chess::Position& pos);
 	void handlePlayClick(const GameCore::chess::Position& pos);
 	char promptPromotionPiece();
-	void updateTrapSetupControls();
+	void updateModeControls();
 
 	GameCore::ChessView m_view;
 	bool m_hasView = false;
@@ -57,7 +57,17 @@ private:
 	QPixmap m_rawBomb;
 	QPixmap m_scaledBomb;
 
+	QWidget* m_modeControlsRoot = nullptr;
 	QWidget* m_trapSetupPanel = nullptr;
 	QLabel* m_trapCountLabel = nullptr;
 	QPushButton* m_trapReadyButton = nullptr;
+
+	QWidget* m_blindfoldPanel = nullptr;
+	QLabel* m_blindfoldLastMoveLabel = nullptr;
+	QLabel* m_blindfoldCheckLabel = nullptr;
+	QLabel* m_blindfoldPeekStatusLabel = nullptr;
+	QPushButton* m_peekRequestButton = nullptr;
+	QWidget* m_peekResponseBar = nullptr;
+	QPushButton* m_peekAcceptButton = nullptr;
+	QPushButton* m_peekDeclineButton = nullptr;
 };

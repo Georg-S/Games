@@ -82,6 +82,30 @@ namespace GameCore
 			{ "White", "Black" },
 			{}
 		});
+
+		m_modes.push_back(GameModeInfo{
+			kChessBlindfoldMode,
+			"Chess",
+			"Blindfold",
+			"All pieces are hidden. Illegal moves are rejected so you can retry. You can request a board peek until the next move.",
+			2,
+			false,
+			true,
+			{ "White", "Black" },
+			{}
+		});
+
+		m_modes.push_back(GameModeInfo{
+			kChessBlindfoldForgivingMode,
+			"Chess",
+			"Blindfold (Forgiving)",
+			"All pieces are hidden. Illegal moves are discarded and pass the turn; check is ignored and capturing the enemy king wins. You can request a board peek until the next move.",
+			2,
+			false,
+			true,
+			{ "White", "Black" },
+			{}
+		});
 	}
 
 	const GameCatalog& GameCatalog::instance()
@@ -121,6 +145,10 @@ namespace GameCore
 			return std::make_unique<ChessGame>(ChessMode::Trap);
 		if (id == kChessFogOfWarMode)
 			return std::make_unique<ChessGame>(ChessMode::FogOfWar);
+		if (id == kChessBlindfoldMode)
+			return std::make_unique<ChessGame>(ChessMode::Blindfold);
+		if (id == kChessBlindfoldForgivingMode)
+			return std::make_unique<ChessGame>(ChessMode::BlindfoldForgiving);
 
 		return nullptr;
 	}

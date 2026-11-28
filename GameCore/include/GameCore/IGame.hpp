@@ -50,6 +50,9 @@ namespace GameCore
 		virtual int currentSeat() const = 0;
 		/// Validates and applies a serialized action from `seat`. Returns false if the action is illegal or malformed.
 		virtual bool applyAction(int seat, BinaryReader& action) = 0;
+		/// Returns true if `actionData` is a non-turn meta-action (e.g. a mode-specific UI request)
+		/// that should not consume clock time or push onto the takeback history stack.
+		virtual bool isMetaAction(const std::vector<uint8_t>& actionData) const;
 		/// Serializes the game state filtered for the requested perspective (hiding secret info such as fog or traps).
 		virtual void writeView(Perspective who, BinaryWriter& out) const = 0;
 		virtual std::optional<GameResult> result() const = 0;

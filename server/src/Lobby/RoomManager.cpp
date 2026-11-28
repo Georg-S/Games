@@ -319,6 +319,21 @@ GameSessionResult RoomManager::submitAction(
 	if (seat < 0)
 		return { false, "Only seated players can perform actions." };
 
+	// Mode-specific meta-actions (e.g. Blindfold board peek requests) do not affect clocks or takeback history
+	if (room.game->isMetaAction(actionData))
+	{
+		GameCore::BinaryReader reader(actionData);
+		if (!room.game->applyAction(seat, reader))
+			return { false, "Action not allowed right now." };
+
+		GameSessionResult res;
+		res.success = true;
+		res.participants = collectHumanParticipants(room);
+		res.views = buildAllParticipantViews(room);
+
+		return res;
+	}
+
 	const int prevActiveSeat = room.game->currentSeat();
 	uint64_t elapsedMs = 0;
 	if (room.hasClock() && room.clockRunning && prevActiveSeat >= 0

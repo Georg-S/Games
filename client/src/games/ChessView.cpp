@@ -36,8 +36,14 @@ ChessView::ChessView(QWidget* parent)
 	m_rawPieces['p'] = QPixmap(":/images/chess/Pawn_black.png");
 	m_rawBomb = QPixmap(":/images/chess/bomb.png");
 
+	// Root container for mode-specific controls (Trap setup & Blindfold controls)
+	m_modeControlsRoot = new QWidget(this);
+	auto* modeRootLayout = new QVBoxLayout(m_modeControlsRoot);
+	modeRootLayout->setContentsMargins(0, 0, 0, 0);
+	modeRootLayout->setSpacing(6);
+
 	// Mode-specific controls panel for Trap Chess setup phase
-	m_trapSetupPanel = new QWidget(this);
+	m_trapSetupPanel = new QWidget(m_modeControlsRoot);
 	auto* trapLayout = new QVBoxLayout(m_trapSetupPanel);
 	trapLayout->setContentsMargins(0, 4, 0, 4);
 	trapLayout->setSpacing(6);
@@ -51,6 +57,7 @@ ChessView::ChessView(QWidget* parent)
 	trapLayout->addWidget(m_trapCountLabel);
 	trapLayout->addWidget(m_trapReadyButton);
 	m_trapSetupPanel->hide();
+	modeRootLayout->addWidget(m_trapSetupPanel);
 
 	connect(m_trapReadyButton, &QPushButton::clicked, this, [this]()
 	{
@@ -58,12 +65,73 @@ ChessView::ChessView(QWidget* parent)
 		GameCore::ChessAction::confirmSetup().write(writer);
 		emit actionSubmitted(writer.takeData());
 	});
+
+	// Mode-specific controls panel for Blindfold Chess modes
+	m_blindfoldPanel = new QWidget(m_modeControlsRoot);
+	auto* blindLayout = new QVBoxLayout(m_blindfoldPanel);
+	blindLayout->setContentsMargins(0, 4, 0, 4);
+	blindLayout->setSpacing(6);
+
+	m_blindfoldLastMoveLabel = new QLabel(tr("Last move: —"), m_blindfoldPanel);
+	m_blindfoldLastMoveLabel->setWordWrap(true);
+	m_blindfoldCheckLabel = new QLabel(m_blindfoldPanel);
+	m_blindfoldCheckLabel->setStyleSheet("color: #d9534f; font-weight: bold;");
+	m_blindfoldCheckLabel->setWordWrap(true);
+	m_blindfoldCheckLabel->hide();
+
+	m_blindfoldPeekStatusLabel = new QLabel(m_blindfoldPanel);
+	m_blindfoldPeekStatusLabel->setWordWrap(true);
+	m_blindfoldPeekStatusLabel->hide();
+
+	m_peekRequestButton = new QPushButton(tr("Request Board Peek"), m_blindfoldPanel);
+
+	m_peekResponseBar = new QWidget(m_blindfoldPanel);
+	auto* peekRespLayout = new QVBoxLayout(m_peekResponseBar);
+	peekRespLayout->setContentsMargins(0, 2, 0, 2);
+	peekRespLayout->setSpacing(4);
+	auto* peekPromptLabel = new QLabel(tr("Opponent wants to peek at the board:"), m_peekResponseBar);
+	peekPromptLabel->setWordWrap(true);
+	auto* peekBtns = new QHBoxLayout();
+	m_peekAcceptButton = new QPushButton(tr("Accept"), m_peekResponseBar);
+	m_peekDeclineButton = new QPushButton(tr("Decline"), m_peekResponseBar);
+	peekBtns->addWidget(m_peekAcceptButton);
+	peekBtns->addWidget(m_peekDeclineButton);
+	peekRespLayout->addWidget(peekPromptLabel);
+	peekRespLayout->addLayout(peekBtns);
+	m_peekResponseBar->hide();
+
+	blindLayout->addWidget(m_blindfoldLastMoveLabel);
+	blindLayout->addWidget(m_blindfoldCheckLabel);
+	blindLayout->addWidget(m_blindfoldPeekStatusLabel);
+	blindLayout->addWidget(m_peekRequestButton);
+	blindLayout->addWidget(m_peekResponseBar);
+	m_blindfoldPanel->hide();
+	modeRootLayout->addWidget(m_blindfoldPanel);
+
+	connect(m_peekRequestButton, &QPushButton::clicked, this, [this]()
+	{
+		GameCore::BinaryWriter writer;
+		GameCore::ChessAction::requestPeek().write(writer);
+		emit actionSubmitted(writer.takeData());
+	});
+	connect(m_peekAcceptButton, &QPushButton::clicked, this, [this]()
+	{
+		GameCore::BinaryWriter writer;
+		GameCore::ChessAction::acceptPeek().write(writer);
+		emit actionSubmitted(writer.takeData());
+	});
+	connect(m_peekDeclineButton, &QPushButton::clicked, this, [this]()
+	{
+		GameCore::BinaryWriter writer;
+		GameCore::ChessAction::declinePeek().write(writer);
+		emit actionSubmitted(writer.takeData());
+	});
 }
 
 void ChessView::setAssignedSeat(int seat, bool isSpectator)
 {
 	GameView::setAssignedSeat(seat, isSpectator);
-	updateTrapSetupControls();
+	updateModeControls();
 }
 
 void ChessView::applyViewData(const std::vector<uint8_t>& viewData)
@@ -78,14 +146,14 @@ void ChessView::applyViewData(const std::vector<uint8_t>& viewData)
 	m_selected.reset();
 	m_legalTargets.clear();
 
-	updateTrapSetupControls();
+	updateModeControls();
 	emit turnStatusChanged(m_view.currentSeat, m_view.result.has_value());
 	update();
 }
 
 QWidget* ChessView::modeControlsWidget()
 {
-	return m_trapSetupPanel;
+	return m_modeControlsRoot;
 }
 
 QRect ChessView::boardRect() const
@@ -226,8 +294,9 @@ void ChessView::paintEvent(QPaintEvent* /*event*/)
 			const bool isLight = ((bx + by) % 2) == 0;
 			const bool isVisible = !m_hasView || m_view.visible[idx] != 0;
 
-			// Base square color (or Fog of War muted square)
-			if (isVisible)
+			// Base square color (Fog of War darkens hidden squares; Blindfold keeps normal board colors)
+			const bool useFogStyle = m_hasView && m_view.mode == GameCore::ChessMode::FogOfWar && !isVisible;
+			if (!useFogStyle)
 				p.fillRect(sqRect, isLight ? lightSquare : darkSquare);
 			else
 				p.fillRect(sqRect, isLight ? fogLight : fogDark);
@@ -235,11 +304,14 @@ void ChessView::paintEvent(QPaintEvent* /*event*/)
 			if (!m_hasView)
 				continue;
 
-			// Last move highlight
+			// Last move highlight (orange-red tint if discarded in Blindfold Forgiving)
 			if ((bx == m_view.lastMoveFromX && by == m_view.lastMoveFromY)
 				|| (bx == m_view.lastMoveToX && by == m_view.lastMoveToY))
 			{
-				p.fillRect(sqRect, QColor(246, 246, 105, 130));
+				const QColor moveColor = (m_view.lastMoveDiscarded != 0)
+					? QColor(231, 76, 60, 115)
+					: QColor(246, 246, 105, 130);
+				p.fillRect(sqRect, moveColor);
 			}
 
 			// Selected square highlight
@@ -388,6 +460,47 @@ void ChessView::handlePlayClick(const GameCore::chess::Position& pos)
 	if (m_view.currentSeat != m_assignedSeat)
 		return;
 
+	// In Blindfold modes while pieces are hidden, allow clicking any two squares to submit a move blindly
+	if (GameCore::ChessGame::isBlindfoldMode(m_view.mode) && m_view.boardRevealed == 0)
+	{
+		if (!m_selected.has_value())
+		{
+			m_selected = pos;
+			m_legalTargets.clear();
+			update();
+
+			return;
+		}
+
+		if (*m_selected == pos)
+		{
+			m_selected.reset();
+			m_legalTargets.clear();
+			update();
+
+			return;
+		}
+
+		char promo = '\0';
+		const int promoRank = (m_assignedSeat == 0) ? 0 : 7;
+		const int prePromoRank = (m_assignedSeat == 0) ? 1 : 6;
+		if (m_selected->y == prePromoRank && pos.y == promoRank)
+		{
+			promo = promptPromotionPiece();
+			if (promo == '\0')
+				return;
+		}
+
+		GameCore::BinaryWriter writer;
+		GameCore::ChessAction::makeMove(m_selected->x, m_selected->y, pos.x, pos.y, promo).write(writer);
+		m_selected.reset();
+		m_legalTargets.clear();
+		update();
+		emit actionSubmitted(writer.takeData());
+
+		return;
+	}
+
 	const char clickedPiece = m_view.pieces[static_cast<size_t>(pos.y * 8 + pos.x)];
 
 	if (m_selected.has_value())
@@ -495,30 +608,91 @@ char ChessView::promptPromotionPiece()
 	return chosen;
 }
 
-void ChessView::updateTrapSetupControls()
+void ChessView::updateModeControls()
 {
-	const bool showSetup = m_hasView
+	const bool showTrapSetup = m_hasView
 		&& !m_isSpectator
 		&& m_view.mode == GameCore::ChessMode::Trap
 		&& m_view.phase == GameCore::ChessPhase::Setup
 		&& (m_assignedSeat == 0 || m_assignedSeat == 1);
 
-	m_trapSetupPanel->setVisible(showSetup);
-	if (!showSetup)
+	m_trapSetupPanel->setVisible(showTrapSetup);
+	if (showTrapSetup)
+	{
+		const int placed = static_cast<int>(m_view.bombs.size());
+		const int required = static_cast<int>(m_view.maxBombs);
+		const bool alreadyReady = m_view.setupReady[m_assignedSeat] != 0;
+
+		if (alreadyReady)
+		{
+			m_trapCountLabel->setText(tr("Ready! Waiting for opponent..."));
+			m_trapReadyButton->setEnabled(false);
+		}
+		else
+		{
+			m_trapCountLabel->setText(tr("Bombs placed: %1 / %2").arg(placed).arg(required));
+			m_trapReadyButton->setEnabled(placed == required);
+		}
+	}
+
+	const bool showBlindfold = m_hasView && GameCore::ChessGame::isBlindfoldMode(m_view.mode);
+	m_blindfoldPanel->setVisible(showBlindfold);
+	if (!showBlindfold)
 		return;
 
-	const int placed = static_cast<int>(m_view.bombs.size());
-	const int required = static_cast<int>(m_view.maxBombs);
-	const bool alreadyReady = m_view.setupReady[m_assignedSeat] != 0;
-
-	if (alreadyReady)
+	if (m_view.lastMoveFromX >= 0 && m_view.lastMoveFromY >= 0
+		&& m_view.lastMoveToX >= 0 && m_view.lastMoveToY >= 0)
 	{
-		m_trapCountLabel->setText(tr("Ready! Waiting for opponent..."));
-		m_trapReadyButton->setEnabled(false);
+		const QString fromStr = QString::fromStdString(
+			GameCore::chess::toChessPositionString({ m_view.lastMoveFromX, m_view.lastMoveFromY }));
+		const QString toStr = QString::fromStdString(
+			GameCore::chess::toChessPositionString({ m_view.lastMoveToX, m_view.lastMoveToY }));
+		if (m_view.lastMoveDiscarded != 0)
+			m_blindfoldLastMoveLabel->setText(tr("Last move: %1 → %2 (invalid, skipped)").arg(fromStr, toStr));
+		else
+			m_blindfoldLastMoveLabel->setText(tr("Last move: %1 → %2").arg(fromStr, toStr));
 	}
 	else
 	{
-		m_trapCountLabel->setText(tr("Bombs placed: %1 / %2").arg(placed).arg(required));
-		m_trapReadyButton->setEnabled(placed == required);
+		m_blindfoldLastMoveLabel->setText(tr("Last move: —"));
 	}
+
+	const bool showCheckNotice = !m_view.result.has_value()
+		&& m_view.mode == GameCore::ChessMode::Blindfold
+		&& (m_view.inCheckSeat == 0 || m_view.inCheckSeat == 1);
+	m_blindfoldCheckLabel->setVisible(showCheckNotice);
+	if (showCheckNotice)
+	{
+		m_blindfoldCheckLabel->setText(
+			m_view.inCheckSeat == 0 ? tr("White is in check!") : tr("Black is in check!"));
+	}
+
+	const bool canPeek = !m_isSpectator
+		&& !m_view.result.has_value()
+		&& (m_assignedSeat == 0 || m_assignedSeat == 1);
+
+	const bool revealed = m_view.boardRevealed != 0;
+	const bool myRequestPending = canPeek && (m_view.peekRequesterSeat == m_assignedSeat);
+	const bool opponentRequestPending = canPeek
+		&& (m_view.peekRequesterSeat >= 0)
+		&& (m_view.peekRequesterSeat != m_assignedSeat);
+
+	if (revealed && !m_view.result.has_value())
+	{
+		m_blindfoldPeekStatusLabel->setText(tr("Board revealed until next move."));
+		m_blindfoldPeekStatusLabel->show();
+	}
+	else if (myRequestPending)
+	{
+		m_blindfoldPeekStatusLabel->setText(tr("Waiting for opponent to accept peek..."));
+		m_blindfoldPeekStatusLabel->show();
+	}
+	else
+	{
+		m_blindfoldPeekStatusLabel->hide();
+	}
+
+	m_peekRequestButton->setVisible(canPeek && !opponentRequestPending);
+	m_peekRequestButton->setEnabled(canPeek && !revealed && !myRequestPending);
+	m_peekResponseBar->setVisible(opponentRequestPending);
 }

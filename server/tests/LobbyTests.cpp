@@ -8,7 +8,7 @@
 TEST_CASE("RoomManager builds catalog from GameCatalog")
 {
 	const auto catalog = RoomManager::buildCatalogMessage();
-	CHECK(catalog.entries.size() == 6);
+	CHECK(catalog.entries.size() == 8);
 }
 
 TEST_CASE("RoomManager creates human and AI rooms and validates modes")

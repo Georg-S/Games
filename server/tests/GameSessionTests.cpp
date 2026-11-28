@@ -327,3 +327,41 @@ TEST_CASE("RoomManager chess clock deducts elapsed time, applies increment, rest
 	CHECK(timeouts[0].clockUpdate->remainingMs[0] == 0);
 	CHECK(timeouts[0].clockUpdate->activeSeat == -1);
 }
+
+TEST_CASE("RoomManager handles Blindfold peek meta-actions without affecting history or turn")
+{
+	RoomManager mgr;
+
+	Games::CreateRoomMsg req;
+	req.gameType = static_cast<uint16_t>(GameCore::GameType::Chess);
+	req.mode = static_cast<uint16_t>(GameCore::ChessMode::Blindfold);
+	req.opponentKind = Games::OpponentKind::Human;
+	req.preferredSeat = 0;
+
+	const uint32_t roomId = mgr.createRoom("Alice", req).roomInfo->summary.roomId;
+	REQUIRE(mgr.joinRoom(roomId, "Bob").success);
+
+	auto encodePeek = [](const GameCore::ChessAction& act)
+	{
+		GameCore::BinaryWriter w;
+		act.write(w);
+
+		return w.takeData();
+	};
+
+	// Bob (not his turn) can request a board peek, Alice accepts -> both views reveal pieces
+	const auto reqRes = mgr.submitAction(roomId, "Bob", encodePeek(GameCore::ChessAction::requestPeek()));
+	REQUIRE(reqRes.success);
+	const auto accRes = mgr.submitAction(roomId, "Alice", encodePeek(GameCore::ChessAction::acceptPeek()));
+	REQUIRE(accRes.success);
+	REQUIRE(accRes.views.size() == 2);
+
+	GameCore::BinaryReader reader(accRes.views[0].view.viewData);
+	GameCore::ChessView view;
+	REQUIRE(GameCore::ChessView::read(reader, view));
+	CHECK(view.boardRevealed == 1);
+	CHECK(view.currentSeat == 0);
+
+	// Meta-action did not push onto takeback history
+	CHECK_FALSE(mgr.requestTakeback(roomId, "Alice").success);
+}

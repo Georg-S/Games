@@ -301,6 +301,82 @@ TEST_CASE("Fog of War filters visibility per perspective and ends on king captur
 	CHECK(*kingCapture.result() == GameResult::win(0, EndReason::Normal));
 }
 
+TEST_CASE("Blindfold Chess hides pieces, shows last move, and supports board peek until next ply")
+{
+	ChessGame game(ChessMode::Blindfold);
+
+	// Pieces are hidden for both players, visible for omniscient spectators
+	const auto initialWhite = readView(game, Perspective::seat(0));
+	const auto initialSpec = readView(game, Perspective::omniscient());
+	CHECK(std::all_of(initialWhite.visible.begin(), initialWhite.visible.end(), [](uint8_t v) { return v == 0; }));
+	CHECK(std::all_of(initialWhite.pieces.begin(), initialWhite.pieces.end(), [](char c) { return c == '\0'; }));
+	CHECK(initialSpec.pieces[7 * 8 + 4] == 'K');
+
+	// Strict Blindfold rejects illegal moves and keeps turn
+	CHECK_FALSE(moveSq(game, 0, "e2", "e5"));
+	CHECK(game.currentSeat() == 0);
+
+	// Legal move succeeds and last move is visible to both players
+	REQUIRE(moveSq(game, 0, "e2", "e4"));
+	CHECK(game.currentSeat() == 1);
+	const auto afterMove1 = readView(game, Perspective::seat(1));
+	CHECK(afterMove1.lastMoveFromX == sq("e2").x);
+	CHECK(afterMove1.lastMoveFromY == sq("e2").y);
+	CHECK(afterMove1.lastMoveToX == sq("e4").x);
+	CHECK(afterMove1.lastMoveToY == sq("e4").y);
+	CHECK(afterMove1.lastMoveDiscarded == 0);
+
+	// Peek request flow: White requests -> Black declines -> still hidden
+	REQUIRE(apply(game, 0, ChessAction::requestPeek()));
+	CHECK(readView(game, Perspective::seat(1)).peekRequesterSeat == 0);
+	CHECK_FALSE(apply(game, 0, ChessAction::acceptPeek())); // cannot accept own request
+	REQUIRE(apply(game, 1, ChessAction::declinePeek()));
+	CHECK(readView(game, Perspective::seat(0)).peekRequesterSeat == -1);
+	CHECK(readView(game, Perspective::seat(0)).boardRevealed == 0);
+
+	// Peek request accepted -> both players see the board until the next ply
+	REQUIRE(apply(game, 0, ChessAction::requestPeek()));
+	REQUIRE(apply(game, 1, ChessAction::acceptPeek()));
+	const auto revealedWhite = readView(game, Perspective::seat(0));
+	const auto revealedBlack = readView(game, Perspective::seat(1));
+	CHECK(revealedWhite.boardRevealed == 1);
+	CHECK(revealedBlack.boardRevealed == 1);
+	CHECK(revealedWhite.pieces[sq("e4").y * 8 + sq("e4").x] == 'P');
+	CHECK(revealedBlack.pieces[sq("e4").y * 8 + sq("e4").x] == 'P');
+
+	// Next move hides the board again
+	REQUIRE(moveSq(game, 1, "e7", "e5"));
+	const auto hiddenAgain = readView(game, Perspective::seat(0));
+	CHECK(hiddenAgain.boardRevealed == 0);
+	CHECK(std::all_of(hiddenAgain.pieces.begin(), hiddenAgain.pieces.end(), [](char c) { return c == '\0'; }));
+}
+
+TEST_CASE("Blindfold (Forgiving) discards invalid moves, ignores check, and ends on king capture")
+{
+	ChessGame game(ChessMode::BlindfoldForgiving);
+
+	// Invalid move (e2->e5) is discarded and passes turn to Black
+	REQUIRE(moveSq(game, 0, "e2", "e5"));
+	CHECK(game.currentSeat() == 1);
+	CHECK(game.board()[sq("e2")]->getFenCharacter() == 'P');
+	CHECK(game.board()[sq("e5")] == nullptr);
+
+	const auto viewAfterDiscard = readView(game, Perspective::seat(1));
+	CHECK(viewAfterDiscard.lastMoveFromX == sq("e2").x);
+	CHECK(viewAfterDiscard.lastMoveToY == sq("e5").y);
+	CHECK(viewAfterDiscard.lastMoveDiscarded == 1);
+
+	// Check does not force moving out of check; capturing the king wins immediately
+	ChessGame inCheck(ChessMode::BlindfoldForgiving, "4k3/8/8/8/8/8/P7/4r2K w - -");
+	// White is in check from Black rook on e1, yet can legally push a2->a3
+	REQUIRE(moveSq(inCheck, 0, "a2", "a3"));
+	CHECK_FALSE(inCheck.result().has_value());
+	// Black captures White's king on h1 -> Black wins
+	REQUIRE(moveSq(inCheck, 1, "e1", "h1"));
+	REQUIRE(inCheck.result().has_value());
+	CHECK(*inCheck.result() == GameResult::win(1, EndReason::Normal));
+}
+
 TEST_CASE("ChessAi returns legal moves and finds mate-in-1")
 {
 	ChessAi ai(2);

@@ -89,6 +89,21 @@ namespace GameCore
 		return ChessAction{ ChessActionKind::ConfirmSetup, 0, 0, 0, 0, '\0' };
 	}
 
+	ChessAction ChessAction::requestPeek()
+	{
+		return ChessAction{ ChessActionKind::RequestPeek, 0, 0, 0, 0, '\0' };
+	}
+
+	ChessAction ChessAction::acceptPeek()
+	{
+		return ChessAction{ ChessActionKind::AcceptPeek, 0, 0, 0, 0, '\0' };
+	}
+
+	ChessAction ChessAction::declinePeek()
+	{
+		return ChessAction{ ChessActionKind::DeclinePeek, 0, 0, 0, 0, '\0' };
+	}
+
 	void ChessAction::write(BinaryWriter& out) const
 	{
 		out.write(static_cast<uint8_t>(kind));
@@ -108,6 +123,9 @@ namespace GameCore
 			out.write(fromY);
 			break;
 		case ChessActionKind::ConfirmSetup:
+		case ChessActionKind::RequestPeek:
+		case ChessActionKind::AcceptPeek:
+		case ChessActionKind::DeclinePeek:
 			break;
 		}
 	}
@@ -115,7 +133,7 @@ namespace GameCore
 	bool ChessAction::read(BinaryReader& in, ChessAction& out)
 	{
 		uint8_t rawKind = 0;
-		if (!in.read(rawKind) || rawKind > static_cast<uint8_t>(ChessActionKind::ConfirmSetup))
+		if (!in.read(rawKind) || rawKind > static_cast<uint8_t>(ChessActionKind::DeclinePeek))
 			return false;
 
 		out = {};
@@ -136,6 +154,9 @@ namespace GameCore
 				&& in.read(out.fromY)
 				&& in.atEnd();
 		case ChessActionKind::ConfirmSetup:
+		case ChessActionKind::RequestPeek:
+		case ChessActionKind::AcceptPeek:
+		case ChessActionKind::DeclinePeek:
 			return in.atEnd();
 		}
 
@@ -173,6 +194,9 @@ namespace GameCore
 		out.write(castlingMask);
 		out.write(enPassantX);
 		out.write(enPassantY);
+		out.write(boardRevealed);
+		out.write(peekRequesterSeat);
+		out.write(lastMoveDiscarded);
 		writeOptionalResult(result, out);
 	}
 
@@ -219,6 +243,9 @@ namespace GameCore
 			&& in.read(out.castlingMask)
 			&& in.read(out.enPassantX)
 			&& in.read(out.enPassantY)
+			&& in.read(out.boardRevealed)
+			&& in.read(out.peekRequesterSeat)
+			&& in.read(out.lastMoveDiscarded)
 			&& readOptionalResult(in, out.result);
 	}
 
@@ -327,6 +354,11 @@ namespace GameCore
 		return m_currentSeat;
 	}
 
+	bool ChessGame::isBlindfoldMode(ChessMode mode)
+	{
+		return mode == ChessMode::Blindfold || mode == ChessMode::BlindfoldForgiving;
+	}
+
 	chess::PieceColor ChessGame::seatToColor(int seat)
 	{
 		return (seat == 0) ? chess::PieceColor::WHITE : chess::PieceColor::BLACK;
@@ -342,6 +374,18 @@ namespace GameCore
 		return m_board.getFenString(seatToColor(m_currentSeat));
 	}
 
+	bool ChessGame::isMetaAction(const std::vector<uint8_t>& actionData) const
+	{
+		BinaryReader reader(actionData);
+		ChessAction act;
+		if (!ChessAction::read(reader, act))
+			return false;
+
+		return act.kind == ChessActionKind::RequestPeek
+			|| act.kind == ChessActionKind::AcceptPeek
+			|| act.kind == ChessActionKind::DeclinePeek;
+	}
+
 	bool ChessGame::applyAction(int seat, BinaryReader& action)
 	{
 		if (m_result.has_value() || (seat != 0 && seat != 1))
@@ -351,10 +395,56 @@ namespace GameCore
 		if (!ChessAction::read(action, act))
 			return false;
 
+		if (act.kind == ChessActionKind::RequestPeek
+			|| act.kind == ChessActionKind::AcceptPeek
+			|| act.kind == ChessActionKind::DeclinePeek)
+		{
+			return applyPeekAction(seat, act);
+		}
+
 		if (m_phase == ChessPhase::Setup)
 			return applySetupAction(seat, act);
 
 		return applyPlayAction(seat, act);
+	}
+
+	bool ChessGame::applyPeekAction(int seat, const ChessAction& act)
+	{
+		if (!isBlindfoldMode(m_mode) || m_phase != ChessPhase::Playing || m_result.has_value())
+			return false;
+
+		if (act.kind == ChessActionKind::RequestPeek)
+		{
+			if (m_boardRevealed || m_peekRequesterSeat >= 0)
+				return false;
+
+			m_peekRequesterSeat = seat;
+
+			return true;
+		}
+
+		if (act.kind == ChessActionKind::AcceptPeek)
+		{
+			if (m_peekRequesterSeat < 0 || m_peekRequesterSeat == seat)
+				return false;
+
+			m_peekRequesterSeat = -1;
+			m_boardRevealed = true;
+
+			return true;
+		}
+
+		if (act.kind == ChessActionKind::DeclinePeek)
+		{
+			if (m_peekRequesterSeat < 0 || m_peekRequesterSeat == seat)
+				return false;
+
+			m_peekRequesterSeat = -1;
+
+			return true;
+		}
+
+		return false;
 	}
 
 	bool ChessGame::applySetupAction(int seat, const ChessAction& act)
@@ -456,8 +546,27 @@ namespace GameCore
 		if (act.kind != ChessActionKind::Move)
 			return false;
 
-		if (!isMoveLegalForMode(move, color))
+		if (!chess::isMoveInBoardRange(move))
 			return false;
+
+		if (!isMoveLegalForMode(move, color))
+		{
+			// In Blindfold (Forgiving), invalid moves are discarded and immediately pass the turn
+			if (m_mode == ChessMode::BlindfoldForgiving)
+			{
+				m_board.resetEnPassantPossibility();
+				m_lastMove = move;
+				m_lastMoveDiscarded = true;
+				m_lastExplosion = std::nullopt;
+				m_boardRevealed = false;
+				m_peekRequesterSeat = -1;
+				m_currentSeat = 1 - m_currentSeat;
+
+				return true;
+			}
+
+			return false;
+		}
 
 		// Check promotion requirements before mutating the board
 		const chess::Piece* movingPiece = m_board[move.from];
@@ -465,17 +574,23 @@ namespace GameCore
 			&& ((color == chess::PieceColor::WHITE && move.to.y == 0)
 				|| (color == chess::PieceColor::BLACK && move.to.y == 7));
 
+		char effectivePromo = act.promotionPiece;
 		if (isPromotionMove)
 		{
-			if (!isValidPromotionChar(act.promotionPiece))
+			if (isBlindfoldMode(m_mode) && effectivePromo == '\0')
+				effectivePromo = 'q';
+			if (!isValidPromotionChar(effectivePromo))
 				return false;
 		}
-		else if (act.promotionPiece != '\0')
+		else if (effectivePromo != '\0' && !isBlindfoldMode(m_mode))
 		{
 			return false;
 		}
 
 		m_lastExplosion = std::nullopt;
+		m_lastMoveDiscarded = false;
+		m_boardRevealed = false;
+		m_peekRequesterSeat = -1;
 
 		if (m_mode == ChessMode::Trap)
 		{
@@ -508,14 +623,14 @@ namespace GameCore
 			}
 			else if (isPromotionMove && m_board[move.to])
 			{
-				m_board.replacePiece(move.to, normalizePromotionChar(act.promotionPiece, color));
+				m_board.replacePiece(move.to, normalizePromotionChar(effectivePromo, color));
 			}
 		}
 		else
 		{
 			chess::makeMove(&m_board, move);
 			if (isPromotionMove && m_board[move.to])
-				m_board.replacePiece(move.to, normalizePromotionChar(act.promotionPiece, color));
+				m_board.replacePiece(move.to, normalizePromotionChar(effectivePromo, color));
 		}
 
 		m_lastMove = move;
@@ -527,7 +642,7 @@ namespace GameCore
 
 	bool ChessGame::isMoveLegalForMode(const chess::Move& move, chess::PieceColor color) const
 	{
-		if (m_mode == ChessMode::FogOfWar)
+		if (m_mode == ChessMode::FogOfWar || m_mode == ChessMode::BlindfoldForgiving)
 			return isFogMoveLegal(m_board, move, color);
 
 		if (!chess::isMoveInBoardRange(move))
@@ -588,8 +703,8 @@ namespace GameCore
 			return;
 		}
 
-		// Fog of War only ends when a king is captured
-		if (m_mode == ChessMode::FogOfWar)
+		// Fog of War and Blindfold (Forgiving) only end when a king is captured
+		if (m_mode == ChessMode::FogOfWar || m_mode == ChessMode::BlindfoldForgiving)
 			return;
 
 		const chess::PieceColor nextColor = seatToColor(m_currentSeat);
@@ -613,6 +728,10 @@ namespace GameCore
 		if (m_mode == ChessMode::FogOfWar && !who.isOmniscient() && !m_result.has_value())
 		{
 			view.visible = computeFogVisibility(m_board, seatToColor(*who.seatIndex));
+		}
+		else if (isBlindfoldMode(m_mode) && !who.isOmniscient() && !m_result.has_value() && !m_boardRevealed)
+		{
+			view.visible.fill(0);
 		}
 
 		for (int y = 0; y < chess::kBoardHeight; ++y)
@@ -666,7 +785,10 @@ namespace GameCore
 			view.lastExplosionY = static_cast<int8_t>(m_lastExplosion->y);
 		}
 
-		if (m_mode != ChessMode::FogOfWar && m_phase == ChessPhase::Playing && !m_result.has_value())
+		if (m_mode != ChessMode::FogOfWar
+			&& m_mode != ChessMode::BlindfoldForgiving
+			&& m_phase == ChessPhase::Playing
+			&& !m_result.has_value())
 		{
 			if (chess::isCheck(m_board, chess::PieceColor::WHITE))
 				view.inCheckSeat = 0;
@@ -692,6 +814,9 @@ namespace GameCore
 			}
 		}
 
+		view.boardRevealed = m_boardRevealed ? 1u : 0u;
+		view.peekRequesterSeat = static_cast<int8_t>(m_peekRequesterSeat);
+		view.lastMoveDiscarded = m_lastMoveDiscarded ? 1u : 0u;
 		view.result = m_result;
 		view.write(out);
 	}
@@ -741,7 +866,7 @@ namespace GameCore
 			{
 				const chess::Move move{ from, to };
 				bool legal = false;
-				if (mode == ChessMode::FogOfWar)
+				if (mode == ChessMode::FogOfWar || mode == ChessMode::BlindfoldForgiving)
 					legal = isFogMoveLegal(board, move, player);
 				else if (mode == ChessMode::Swap)
 					legal = chess::isMovePossible(board, move) || isSwapMovePossibleStatic(board, move, player);

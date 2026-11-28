@@ -45,6 +45,11 @@ namespace GameCore
 		return std::tie(type, mode) < std::tie(other.type, other.mode);
 	}
 
+	bool IGame::isMetaAction(const std::vector<uint8_t>& /*actionData*/) const
+	{
+		return false;
+	}
+
 	bool GameResult::isDraw() const
 	{
 		return !winnerSeat.has_value();

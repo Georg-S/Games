@@ -10,7 +10,7 @@ using namespace GameCore;
 TEST_CASE("GameCatalog registers TicTacToe, ConnectFour, and all Chess modes")
 {
 	const auto& catalog = GameCatalog::instance();
-	CHECK(catalog.modes().size() == 6);
+	CHECK(catalog.modes().size() == 8);
 
 	const auto* tttInfo = catalog.findMode(kTicTacToeClassicMode);
 	REQUIRE(tttInfo != nullptr);
@@ -32,7 +32,8 @@ TEST_CASE("GameCatalog registers TicTacToe, ConnectFour, and all Chess modes")
 	CHECK(chessNormal->supportsAi);
 	CHECK(chessNormal->supportsClock);
 
-	for (const GameModeId variant : { kChessSwapMode, kChessTrapMode, kChessFogOfWarMode })
+	for (const GameModeId variant : {
+		kChessSwapMode, kChessTrapMode, kChessFogOfWarMode, kChessBlindfoldMode, kChessBlindfoldForgivingMode })
 	{
 		const auto* info = catalog.findMode(variant);
 		REQUIRE(info != nullptr);

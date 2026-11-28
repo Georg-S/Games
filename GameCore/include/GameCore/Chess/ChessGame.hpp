@@ -19,13 +19,17 @@ namespace GameCore
 		Normal = 0,
 		Swap = 1,
 		Trap = 2,
-		FogOfWar = 3
+		FogOfWar = 3,
+		Blindfold = 4,
+		BlindfoldForgiving = 5
 	};
 
 	inline constexpr GameModeId kChessNormalMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Normal) };
 	inline constexpr GameModeId kChessSwapMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Swap) };
 	inline constexpr GameModeId kChessTrapMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Trap) };
 	inline constexpr GameModeId kChessFogOfWarMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::FogOfWar) };
+	inline constexpr GameModeId kChessBlindfoldMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Blindfold) };
+	inline constexpr GameModeId kChessBlindfoldForgivingMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::BlindfoldForgiving) };
 
 	/// Discriminator for ChessAction payloads.
 	enum class ChessActionKind : uint8_t
@@ -34,7 +38,10 @@ namespace GameCore
 		Swap = 1,
 		PlaceBomb = 2,
 		RemoveBomb = 3,
-		ConfirmSetup = 4
+		ConfirmSetup = 4,
+		RequestPeek = 5,
+		AcceptPeek = 6,
+		DeclinePeek = 7
 	};
 
 	/// Current phase of a Chess game (Setup is used by Trap Chess for bomb placement).
@@ -59,6 +66,9 @@ namespace GameCore
 		static ChessAction placeBomb(int x, int y);
 		static ChessAction removeBomb(int x, int y);
 		static ChessAction confirmSetup();
+		static ChessAction requestPeek();
+		static ChessAction acceptPeek();
+		static ChessAction declinePeek();
 
 		void write(BinaryWriter& out) const;
 		static bool read(BinaryReader& in, ChessAction& out);
@@ -85,6 +95,9 @@ namespace GameCore
 		uint8_t castlingMask = 0; // bit 0=K, 1=Q, 2=k, 3=q
 		int8_t enPassantX = -1;
 		int8_t enPassantY = -1;
+		uint8_t boardRevealed = 0;     // Blindfold modes: 1 while peek is active until next ply
+		int8_t peekRequesterSeat = -1; // Blindfold modes: seat requesting peek, or -1 if none
+		uint8_t lastMoveDiscarded = 0; // BlindfoldForgiving: 1 if lastMove was invalid and skipped
 		std::optional<GameResult> result;
 
 		void write(BinaryWriter& out) const;
@@ -106,6 +119,7 @@ namespace GameCore
 		int seatCount() const override;
 		int currentSeat() const override;
 		bool applyAction(int seat, BinaryReader& action) override;
+		bool isMetaAction(const std::vector<uint8_t>& actionData) const override;
 		void writeView(Perspective who, BinaryWriter& out) const override;
 		std::optional<GameResult> result() const override;
 		void forfeit(int seat, EndReason reason = EndReason::Resign) override;
@@ -117,6 +131,7 @@ namespace GameCore
 		std::string fenString() const;
 		std::vector<chess::Position> legalDestinations(const chess::Position& from) const;
 
+		static bool isBlindfoldMode(ChessMode mode);
 		static chess::PieceColor seatToColor(int seat);
 		static int colorToSeat(chess::PieceColor color);
 		static std::vector<chess::Position> legalDestinations(
@@ -129,6 +144,7 @@ namespace GameCore
 		using BombGrid = std::array<std::array<bool, chess::kBoardHeight>, chess::kBoardWidth>;
 
 		bool applySetupAction(int seat, const ChessAction& act);
+		bool applyPeekAction(int seat, const ChessAction& act);
 		bool applyPlayAction(int seat, const ChessAction& act);
 		bool isMoveLegalForMode(const chess::Move& move, chess::PieceColor color) const;
 		bool isSwapLegal(const chess::Move& move, chess::PieceColor color) const;
@@ -148,6 +164,9 @@ namespace GameCore
 		std::array<BombGrid, 2> m_bombs = {};
 		std::array<bool, 2> m_setupReady = {};
 		std::optional<chess::Move> m_lastMove;
+		bool m_lastMoveDiscarded = false;
+		bool m_boardRevealed = false;
+		int m_peekRequesterSeat = -1;
 		std::optional<chess::Position> m_lastExplosion;
 		std::optional<GameResult> m_result;
 	};
