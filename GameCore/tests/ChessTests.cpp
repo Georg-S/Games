@@ -83,6 +83,22 @@ TEST_CASE("Chess Board FEN round-trip preserves pieces, castling, and en passant
 	CHECK(copy.getFenString(chess::PieceColor::WHITE) == fen);
 }
 
+TEST_CASE("ChessView::toBoard preserves pieces, castling rights, and en passant")
+{
+	// Start from a position where castling rights and an en passant target exist after d7-d5
+	ChessGame game(ChessMode::Normal, "r3k2r/3p4/8/4P3/8/8/8/R3K2R b KQkq -");
+	REQUIRE(moveSq(game, 1, "d7", "d5"));
+
+	const auto view = readView(game, Perspective::seat(0));
+	CHECK(view.castlingMask == 0x0F);
+	CHECK(view.enPassantX == sq("d6").x);
+	CHECK(view.enPassantY == sq("d6").y);
+
+	const chess::Board reconstructed = view.toBoard();
+	CHECK(reconstructed.getFenString(chess::PieceColor::WHITE) ==
+		  game.board().getFenString(chess::PieceColor::WHITE));
+}
+
 TEST_CASE("Normal Chess handles castling, en passant, and pawn promotion")
 {
 	SUBCASE("Kingside and queenside castling")

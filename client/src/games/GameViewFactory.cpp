@@ -4,14 +4,15 @@
 #include <QVBoxLayout>
 
 #include "GameCore/IGame.hpp"
+#include "games/ChessView.hpp"
 #include "games/ConnectFourView.hpp"
 #include "games/TicTacToeView.hpp"
 
-/// Temporary placeholder view for Chess until Step 8 implements ChessView.
-class PlaceholderGameView : public GameView
+/// Fallback view for any unrecognized game type.
+class UnsupportedGameView : public GameView
 {
 public:
-	explicit PlaceholderGameView(const QString& title, QWidget* parent = nullptr)
+	explicit UnsupportedGameView(const QString& title, QWidget* parent = nullptr)
 		: GameView(parent)
 	{
 		setMinimumSize(360, 360);
@@ -33,8 +34,8 @@ GameView* createGameView(uint16_t gameType, QWidget* parent)
 	case GameCore::GameType::ConnectFour:
 		return new ConnectFourView(parent);
 	case GameCore::GameType::Chess:
-		return new PlaceholderGameView(QObject::tr("Chess view coming in Step 8"), parent);
+		return new ChessView(parent);
 	}
 
-	return new PlaceholderGameView(QObject::tr("Unsupported game type"), parent);
+	return new UnsupportedGameView(QObject::tr("Unsupported game type"), parent);
 }

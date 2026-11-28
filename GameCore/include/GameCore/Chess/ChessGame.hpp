@@ -82,10 +82,15 @@ namespace GameCore
 		int8_t lastExplosionX = -1;
 		int8_t lastExplosionY = -1;
 		int8_t inCheckSeat = -1;
+		uint8_t castlingMask = 0; // bit 0=K, 1=Q, 2=k, 3=q
+		int8_t enPassantX = -1;
+		int8_t enPassantY = -1;
 		std::optional<GameResult> result;
 
 		void write(BinaryWriter& out) const;
 		static bool read(BinaryReader& in, ChessView& out);
+		/// Reconstructs a chess::Board from the visible pieces, castling rights, and en passant square (for client move highlights).
+		chess::Board toBoard() const;
 	};
 
 	/// IGame implementation for Normal, Swap, Trap, and Fog of War Chess (seat 0 = White, seat 1 = Black).

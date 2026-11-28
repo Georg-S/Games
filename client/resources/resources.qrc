@@ -8,4 +8,19 @@
         <file>icons/status-disconnected.svg</file>
         <file>app.qss</file>
     </qresource>
+    <qresource prefix="/images/chess">
+        <file alias="King_white.png">images/chess/King_white.png</file>
+        <file alias="Queen_white.png">images/chess/Queen_white.png</file>
+        <file alias="Rook_white.png">images/chess/Rook_white.png</file>
+        <file alias="Bishop_white.png">images/chess/Bishop_white.png</file>
+        <file alias="Knight_white.png">images/chess/Knight_white.png</file>
+        <file alias="Pawn_white.png">images/chess/Pawn_white.png</file>
+        <file alias="King_black.png">images/chess/King_black.png</file>
+        <file alias="Queen_black.png">images/chess/Queen_black.png</file>
+        <file alias="Rook_black.png">images/chess/Rook_black.png</file>
+        <file alias="Bishop_black.png">images/chess/Bishop_black.png</file>
+        <file alias="Knight_black.png">images/chess/Knight_black.png</file>
+        <file alias="Pawn_black.png">images/chess/Pawn_black.png</file>
+        <file alias="bomb.png">images/chess/bomb.png</file>
+    </qresource>
 </RCC>

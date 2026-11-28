@@ -170,6 +170,9 @@ namespace GameCore
 		out.write(lastExplosionX);
 		out.write(lastExplosionY);
 		out.write(inCheckSeat);
+		out.write(castlingMask);
+		out.write(enPassantX);
+		out.write(enPassantY);
 		writeOptionalResult(result, out);
 	}
 
@@ -213,7 +216,56 @@ namespace GameCore
 			&& in.read(out.lastExplosionX)
 			&& in.read(out.lastExplosionY)
 			&& in.read(out.inCheckSeat)
+			&& in.read(out.castlingMask)
+			&& in.read(out.enPassantX)
+			&& in.read(out.enPassantY)
 			&& readOptionalResult(in, out.result);
+	}
+
+	chess::Board ChessView::toBoard() const
+	{
+		std::string piecesFen;
+		for (int y = 0; y < chess::kBoardHeight; ++y)
+		{
+			int emptyCount = 0;
+			for (int x = 0; x < chess::kBoardWidth; ++x)
+			{
+				const char c = pieces[static_cast<size_t>(y * chess::kBoardWidth + x)];
+				if (c != '\0')
+				{
+					if (emptyCount > 0)
+					{
+						piecesFen += std::to_string(emptyCount);
+						emptyCount = 0;
+					}
+					piecesFen += c;
+				}
+				else
+				{
+					++emptyCount;
+				}
+			}
+			if (emptyCount > 0)
+				piecesFen += std::to_string(emptyCount);
+			if (y < chess::kBoardHeight - 1)
+				piecesFen += '/';
+		}
+
+		std::string castlingFen;
+		if (castlingMask & 0x01) castlingFen += 'K';
+		if (castlingMask & 0x02) castlingFen += 'Q';
+		if (castlingMask & 0x04) castlingFen += 'k';
+		if (castlingMask & 0x08) castlingFen += 'q';
+		if (castlingFen.empty())
+			castlingFen = "-";
+
+		std::string epFen = "-";
+		if (enPassantX >= 0 && enPassantX < 8 && enPassantY >= 0 && enPassantY < 8)
+			epFen = chess::toChessPositionString({ enPassantX, enPassantY });
+
+		const std::string side = (currentSeat == 1) ? "b" : "w";
+
+		return chess::Board(piecesFen + " " + side + " " + castlingFen + " " + epFen);
 	}
 
 	// --- ChessGame ---
@@ -620,6 +672,24 @@ namespace GameCore
 				view.inCheckSeat = 0;
 			else if (chess::isCheck(m_board, chess::PieceColor::BLACK))
 				view.inCheckSeat = 1;
+		}
+
+		if (m_board.castlingPossible({ 7, 7 })) view.castlingMask |= 0x01;
+		if (m_board.castlingPossible({ 0, 7 })) view.castlingMask |= 0x02;
+		if (m_board.castlingPossible({ 7, 0 })) view.castlingMask |= 0x04;
+		if (m_board.castlingPossible({ 0, 0 })) view.castlingMask |= 0x08;
+
+		for (int y = 0; y < chess::kBoardHeight; ++y)
+		{
+			for (int x = 0; x < chess::kBoardWidth; ++x)
+			{
+				if (m_board.enPassantPossible({ x, y })
+					&& view.visible[static_cast<size_t>(y * chess::kBoardWidth + x)])
+				{
+					view.enPassantX = static_cast<int8_t>(x);
+					view.enPassantY = static_cast<int8_t>(y);
+				}
+			}
 		}
 
 		view.result = m_result;
