@@ -87,6 +87,7 @@ static QString resolveThemeStyleSheet(Theme theme)
 		qss.replace("{{ACCENT_HOVER}}", "#3592ec");
 		qss.replace("{{TEXT}}", "#e6e6e6");
 		qss.replace("{{TEXT_MUTED}}", "#8c8c8c");
+		qss.replace("{{TEXT_DISABLED}}", "#68686d");
 		qss.replace("{{ARROW_ICON}}", ":/icons/arrow-down-dark.svg");
 		qss.replace("{{CHECK_ICON}}", ":/icons/check-dark.svg");
 	}
@@ -104,6 +105,7 @@ static QString resolveThemeStyleSheet(Theme theme)
 		qss.replace("{{ACCENT_HOVER}}", "#3592ec");
 		qss.replace("{{TEXT}}", "#1e1e1e");
 		qss.replace("{{TEXT_MUTED}}", "#7a7a7a");
+		qss.replace("{{TEXT_DISABLED}}", "#a0a0a0");
 		qss.replace("{{ARROW_ICON}}", ":/icons/arrow-down-light.svg");
 		qss.replace("{{CHECK_ICON}}", ":/icons/check-dark.svg");
 	}

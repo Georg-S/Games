@@ -22,10 +22,6 @@ QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBo
     border: 1px solid {{ACCENT}};
 }
 
-QLineEdit:disabled, QComboBox:disabled, QPushButton:disabled {
-    color: {{TEXT_MUTED}};
-}
-
 QPushButton, QToolButton {
     background-color: {{BG_CONTROL}};
     color: {{TEXT}};
@@ -43,6 +39,12 @@ QPushButton:pressed, QToolButton:pressed {
     background-color: {{BG_PRESSED}};
 }
 
+QPushButton:disabled, QToolButton:disabled {
+    background-color: {{BG_WINDOW}};
+    color: {{TEXT_DISABLED}};
+    border: 1px solid {{BORDER}};
+}
+
 QPushButton:default {
     background-color: {{ACCENT}};
     border: 1px solid {{ACCENT}};
@@ -55,9 +57,14 @@ QPushButton:default:hover {
 }
 
 QPushButton:default:disabled {
-    background-color: {{BG_CONTROL}};
+    background-color: {{BG_WINDOW}};
     border: 1px solid {{BORDER}};
-    color: {{TEXT_MUTED}};
+    color: {{TEXT_DISABLED}};
+}
+
+QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled {
+    background-color: {{BG_WINDOW}};
+    color: {{TEXT_DISABLED}};
 }
 
 QTabWidget::pane {
@@ -170,6 +177,10 @@ QMenuBar::item:selected {
     background-color: {{BG_HOVER}};
 }
 
+QMenuBar::item:disabled {
+    color: {{TEXT_DISABLED}};
+}
+
 QMenu {
     background-color: {{BG_SURFACE}};
     color: {{TEXT}};
@@ -180,9 +191,14 @@ QMenu::item {
     padding: 5px 24px 5px 20px;
 }
 
-QMenu::item:selected {
+QMenu::item:selected:!disabled {
     background-color: {{ACCENT}};
     color: #ffffff;
+}
+
+QMenu::item:disabled {
+    color: {{TEXT_DISABLED}};
+    background-color: transparent;
 }
 
 QMenu::separator {
