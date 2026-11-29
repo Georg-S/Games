@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2d3646"/>
+      <stop offset="100%" stop-color="#1a202c"/>
+    </linearGradient>
+
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000000" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded-square app icon badge -->
+  <rect x="18" y="18" width="476" height="476" rx="96" ry="96" fill="url(#bgGrad)" stroke="#44526b" stroke-width="6"/>
+
+  <!-- 3x3 Tic-Tac-Toe Grid -->
+  <g stroke="#7d8da8" stroke-width="14" stroke-linecap="round">
+    <line x1="192" y1="68" x2="192" y2="444"/>
+    <line x1="320" y1="68" x2="320" y2="444"/>
+    <line x1="68" y1="192" x2="444" y2="192"/>
+    <line x1="68" y1="320" x2="444" y2="320"/>
+  </g>
+
+  <!-- Top-left: Tic-Tac-Toe X (exact in-game #3daee9, round caps) -->
+  <g filter="url(#softShadow)" stroke="#3daee9" stroke-width="20" stroke-linecap="round">
+    <line x1="92" y1="92" x2="164" y2="164"/>
+    <line x1="164" y1="92" x2="92" y2="164"/>
+  </g>
+
+  <!-- Bottom-right: Tic-Tac-Toe X (exact in-game #3daee9, round caps) -->
+  <g filter="url(#softShadow)" stroke="#3daee9" stroke-width="20" stroke-linecap="round">
+    <line x1="348" y1="348" x2="420" y2="420"/>
+    <line x1="420" y1="348" x2="348" y2="420"/>
+  </g>
+
+  <!-- Bottom-left: Tic-Tac-Toe O (exact in-game #e74c3c hollow ring) -->
+  <g filter="url(#softShadow)">
+    <circle cx="128" cy="384" r="38" fill="none" stroke="#e74c3c" stroke-width="20"/>
+  </g>
+
+  <!-- Top-right: Tic-Tac-Toe O (exact in-game #e74c3c hollow ring) -->
+  <g filter="url(#softShadow)">
+    <circle cx="384" cy="128" r="38" fill="none" stroke="#e74c3c" stroke-width="20"/>
+  </g>
+
+  <!-- Center: White Chess King (faithfully matching King_white.png) -->
+  <g filter="url(#softShadow)" transform="translate(256, 259) scale(0.60)">
+    <!-- Subtle white halo behind the cross so it stays crisp on dark backgrounds -->
+    <g stroke="#ffffff" stroke-width="14" stroke-linecap="round" opacity="0.55">
+      <line x1="0" y1="-82" x2="0" y2="-52"/>
+      <line x1="-13" y1="-69" x2="13" y2="-69"/>
+    </g>
+
+    <!-- Cross -->
+    <g stroke="#000000" stroke-width="8" stroke-linecap="round">
+      <line x1="0" y1="-82" x2="0" y2="-52"/>
+      <line x1="-13" y1="-69" x2="13" y2="-69"/>
+    </g>
+
+    <!-- Center teardrop dome -->
+    <path d="M 0 -52 C -17 -52, -22 -30, -14 -12 C -8 -2, -3 4, 0 10 C 3 4, 8 -2, 14 -12 C 22 -30, 17 -52, 0 -52 Z"
+          fill="#ffffff" stroke="#000000" stroke-width="7.5" stroke-linejoin="round"/>
+
+    <!-- Left and right crown lobes -->
+    <path d="M -42 36
+             C -68 20, -78 -10, -60 -28
+             C -44 -42, -16 -32, 0 -4
+             C 16 -32, 44 -42, 60 -28
+             C 78 -10, 68 20, 42 36 Z"
+          fill="#ffffff" stroke="#000000" stroke-width="7.5" stroke-linejoin="round"/>
+
+    <!-- Center vertical seam between lobes -->
+    <line x1="0" y1="-4" x2="0" y2="24" stroke="#000000" stroke-width="6.5" stroke-linecap="round"/>
+
+    <!-- Base (3 curved bands matching King_white.png) -->
+    <path d="M -42 36
+             C -20 22, 20 22, 42 36
+             L 42 66
+             C 20 82, -20 82, -42 66 Z"
+          fill="#ffffff" stroke="#000000" stroke-width="7.5" stroke-linejoin="round"/>
+    <path d="M -42 50 C -20 38, 20 38, 42 50" fill="none" stroke="#000000" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M -42 64 C -20 52, 20 52, 42 64" fill="none" stroke="#000000" stroke-width="6.5" stroke-linecap="round"/>
+  </g>
+</svg>

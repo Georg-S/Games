@@ -53,6 +53,10 @@ set(SOURCES "src/main.cpp"
 			"src/games/GameViewFactory.cpp"
 			"src/games/TicTacToeView.cpp"
 			"resources/resources.qrc")
+
+if(WIN32)
+	list(APPEND SOURCES "resources/app_icon.rc")
+endif()
 			
 source_group("\\Header Files" FILES ${HEADERS})
 source_group("\\Source Files" FILES ${SOURCES})

@@ -1,11 +1,13 @@
 #include "MainWindow.hpp"
 
 #include <QApplication>
+#include <QIcon>
 #include <QStringList>
 
 int main(int argc, char* argv[])
 {
 	QApplication app(argc, argv);
+	app.setWindowIcon(QIcon(":/icons/app-icon.svg"));
 
 	const QStringList args = app.arguments();
 	QString autoUser;
