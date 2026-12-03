@@ -294,8 +294,8 @@ void ChessView::paintEvent(QPaintEvent* /*event*/)
 			const bool isLight = ((bx + by) % 2) == 0;
 			const bool isVisible = !m_hasView || m_view.visible[idx] != 0;
 
-			// Base square color (Fog of War darkens hidden squares; Blindfold keeps normal board colors)
-			const bool useFogStyle = m_hasView && m_view.mode == GameCore::ChessMode::FogOfWar && !isVisible;
+			// Base square color (fog modes darken hidden squares; Blindfold keeps normal board colors)
+			const bool useFogStyle = m_hasView && GameCore::ChessGame::isFogStyleMode(m_view.mode) && !isVisible;
 			if (!useFogStyle)
 				p.fillRect(sqRect, isLight ? lightSquare : darkSquare);
 			else

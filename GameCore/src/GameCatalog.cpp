@@ -84,6 +84,18 @@ namespace GameCore
 		});
 
 		m_modes.push_back(GameModeInfo{
+			kChessDarkChessMode,
+			"Chess",
+			"Fog of War (Move Vision)",
+			"You can only see your own pieces and the squares they can move to or capture on. Check is ignored; capture the enemy king to win.",
+			2,
+			false,
+			true,
+			{ "White", "Black" },
+			{}
+		});
+
+		m_modes.push_back(GameModeInfo{
 			kChessBlindfoldMode,
 			"Chess",
 			"Blindfold",
@@ -145,6 +157,8 @@ namespace GameCore
 			return std::make_unique<ChessGame>(ChessMode::Trap);
 		if (id == kChessFogOfWarMode)
 			return std::make_unique<ChessGame>(ChessMode::FogOfWar);
+		if (id == kChessDarkChessMode)
+			return std::make_unique<ChessGame>(ChessMode::DarkChess);
 		if (id == kChessBlindfoldMode)
 			return std::make_unique<ChessGame>(ChessMode::Blindfold);
 		if (id == kChessBlindfoldForgivingMode)

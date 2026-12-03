@@ -21,7 +21,8 @@ namespace GameCore
 		Trap = 2,
 		FogOfWar = 3,
 		Blindfold = 4,
-		BlindfoldForgiving = 5
+		BlindfoldForgiving = 5,
+		DarkChess = 6
 	};
 
 	inline constexpr GameModeId kChessNormalMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Normal) };
@@ -30,6 +31,7 @@ namespace GameCore
 	inline constexpr GameModeId kChessFogOfWarMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::FogOfWar) };
 	inline constexpr GameModeId kChessBlindfoldMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::Blindfold) };
 	inline constexpr GameModeId kChessBlindfoldForgivingMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::BlindfoldForgiving) };
+	inline constexpr GameModeId kChessDarkChessMode{ GameType::Chess, static_cast<uint16_t>(ChessMode::DarkChess) };
 
 	/// Discriminator for ChessAction payloads.
 	enum class ChessActionKind : uint8_t
@@ -132,6 +134,7 @@ namespace GameCore
 		std::vector<chess::Position> legalDestinations(const chess::Position& from) const;
 
 		static bool isBlindfoldMode(ChessMode mode);
+		static bool isFogStyleMode(ChessMode mode);
 		static chess::PieceColor seatToColor(int seat);
 		static int colorToSeat(chess::PieceColor color);
 		static std::vector<chess::Position> legalDestinations(
@@ -154,6 +157,7 @@ namespace GameCore
 		static int countBombs(const BombGrid& grid);
 		static void collectBombs(const BombGrid& grid, std::vector<chess::Position>& out);
 		static std::array<uint8_t, 64> computeFogVisibility(const chess::Board& board, chess::PieceColor color);
+		static std::array<uint8_t, 64> computeMoveVisibility(const chess::Board& board, chess::PieceColor color);
 		static bool isValidPromotionChar(char c);
 		static char normalizePromotionChar(char c, chess::PieceColor color);
 

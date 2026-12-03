@@ -359,6 +359,11 @@ namespace GameCore
 		return mode == ChessMode::Blindfold || mode == ChessMode::BlindfoldForgiving;
 	}
 
+	bool ChessGame::isFogStyleMode(ChessMode mode)
+	{
+		return mode == ChessMode::FogOfWar || mode == ChessMode::DarkChess;
+	}
+
 	chess::PieceColor ChessGame::seatToColor(int seat)
 	{
 		return (seat == 0) ? chess::PieceColor::WHITE : chess::PieceColor::BLACK;
@@ -642,7 +647,7 @@ namespace GameCore
 
 	bool ChessGame::isMoveLegalForMode(const chess::Move& move, chess::PieceColor color) const
 	{
-		if (m_mode == ChessMode::FogOfWar || m_mode == ChessMode::BlindfoldForgiving)
+		if (isFogStyleMode(m_mode) || m_mode == ChessMode::BlindfoldForgiving)
 			return isFogMoveLegal(m_board, move, color);
 
 		if (!chess::isMoveInBoardRange(move))
@@ -703,8 +708,8 @@ namespace GameCore
 			return;
 		}
 
-		// Fog of War and Blindfold (Forgiving) only end when a king is captured
-		if (m_mode == ChessMode::FogOfWar || m_mode == ChessMode::BlindfoldForgiving)
+		// Fog of War, Dark Chess, and Blindfold (Forgiving) only end when a king is captured
+		if (isFogStyleMode(m_mode) || m_mode == ChessMode::BlindfoldForgiving)
 			return;
 
 		const chess::PieceColor nextColor = seatToColor(m_currentSeat);
@@ -728,6 +733,10 @@ namespace GameCore
 		if (m_mode == ChessMode::FogOfWar && !who.isOmniscient() && !m_result.has_value())
 		{
 			view.visible = computeFogVisibility(m_board, seatToColor(*who.seatIndex));
+		}
+		else if (m_mode == ChessMode::DarkChess && !who.isOmniscient() && !m_result.has_value())
+		{
+			view.visible = computeMoveVisibility(m_board, seatToColor(*who.seatIndex));
 		}
 		else if (isBlindfoldMode(m_mode) && !who.isOmniscient() && !m_result.has_value() && !m_boardRevealed)
 		{
@@ -768,9 +777,9 @@ namespace GameCore
 			}
 		}
 
-		// Hide lastMove for players in Fog of War to avoid leaking hidden enemy moves
+		// Hide lastMove for players in fog-style modes to avoid leaking hidden enemy moves
 		const bool showLastMove = m_lastMove.has_value()
-			&& (m_mode != ChessMode::FogOfWar || who.isOmniscient() || m_result.has_value());
+			&& (!isFogStyleMode(m_mode) || who.isOmniscient() || m_result.has_value());
 		if (showLastMove)
 		{
 			view.lastMoveFromX = static_cast<int8_t>(m_lastMove->from.x);
@@ -785,7 +794,7 @@ namespace GameCore
 			view.lastExplosionY = static_cast<int8_t>(m_lastExplosion->y);
 		}
 
-		if (m_mode != ChessMode::FogOfWar
+		if (!isFogStyleMode(m_mode)
 			&& m_mode != ChessMode::BlindfoldForgiving
 			&& m_phase == ChessPhase::Playing
 			&& !m_result.has_value())
@@ -866,7 +875,7 @@ namespace GameCore
 			{
 				const chess::Move move{ from, to };
 				bool legal = false;
-				if (mode == ChessMode::FogOfWar || mode == ChessMode::BlindfoldForgiving)
+				if (isFogStyleMode(mode) || mode == ChessMode::BlindfoldForgiving)
 					legal = isFogMoveLegal(board, move, player);
 				else if (mode == ChessMode::Swap)
 					legal = chess::isMovePossible(board, move) || isSwapMovePossibleStatic(board, move, player);
@@ -929,6 +938,28 @@ namespace GameCore
 							visible[static_cast<size_t>(p.y * chess::kBoardWidth + p.x)] = 1;
 					}
 				}
+			}
+		}
+
+		return visible;
+	}
+
+	std::array<uint8_t, 64> ChessGame::computeMoveVisibility(const chess::Board& board, chess::PieceColor color)
+	{
+		std::array<uint8_t, 64> visible = {};
+
+		for (int x = 0; x < chess::kBoardWidth; ++x)
+		{
+			for (int y = 0; y < chess::kBoardHeight; ++y)
+			{
+				const chess::Position from{ x, y };
+				const chess::Piece* piece = board[from];
+				if (!piece || piece->getColor() != color)
+					continue;
+
+				visible[static_cast<size_t>(y * chess::kBoardWidth + x)] = 1;
+				for (const auto& dest : legalDestinations(ChessMode::DarkChess, board, color, from))
+					visible[static_cast<size_t>(dest.y * chess::kBoardWidth + dest.x)] = 1;
 			}
 		}
 

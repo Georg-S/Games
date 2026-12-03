@@ -377,6 +377,53 @@ TEST_CASE("Blindfold (Forgiving) discards invalid moves, ignores check, and ends
 	CHECK(*inCheck.result() == GameResult::win(1, EndReason::Normal));
 }
 
+TEST_CASE("DarkChess (Move Vision) reveals only own pieces and pseudo-legal destinations and ends on king capture")
+{
+	SUBCASE("Starting position reveals ranks 1-4 for White and hides ranks 5-8")
+	{
+		ChessGame game(ChessMode::DarkChess);
+		const auto whiteView = readView(game, Perspective::seat(0));
+		const auto specView = readView(game, Perspective::omniscient());
+
+		// Own pieces (ranks 1-2: y=6..7) and pawn/knight destinations (ranks 3-4: y=4..5) are visible
+		CHECK(whiteView.visible[sq("e1").y * 8 + sq("e1").x] == 1);
+		CHECK(whiteView.visible[sq("e3").y * 8 + sq("e3").x] == 1);
+		CHECK(whiteView.visible[sq("e4").y * 8 + sq("e4").x] == 1);
+		// Ranks 5-8 (y=0..3) are hidden
+		CHECK(whiteView.visible[sq("e5").y * 8 + sq("e5").x] == 0);
+		CHECK(whiteView.visible[sq("e8").y * 8 + sq("e8").x] == 0);
+		CHECK(whiteView.pieces[sq("e8").y * 8 + sq("e8").x] == '\0');
+
+		// Omniscient spectator sees all 64 squares
+		CHECK(std::all_of(specView.visible.begin(), specView.visible.end(), [](uint8_t v) { return v == 1; }));
+	}
+
+	SUBCASE("Sliding piece ray stops at blocker; pawn sees diagonal only when enemy occupies it; king capture wins")
+	{
+		// White Rook on a1 sees up to a6 (blocked by Black pawn on a6), cannot see a7/a8
+		// White Pawn on e4 sees e5 (empty) and d5 (Black pawn), does NOT see f5 (empty diagonal)
+		ChessGame game(ChessMode::DarkChess, "r3k3/8/p7/3p4/4P3/8/8/R3K3 w - -");
+		const auto whiteView = readView(game, Perspective::seat(0));
+
+		CHECK(whiteView.visible[sq("a5").y * 8 + sq("a5").x] == 1);
+		CHECK(whiteView.visible[sq("a6").y * 8 + sq("a6").x] == 1);
+		CHECK(whiteView.pieces[sq("a6").y * 8 + sq("a6").x] == 'p');
+		CHECK(whiteView.visible[sq("a7").y * 8 + sq("a7").x] == 0);
+		CHECK(whiteView.visible[sq("a8").y * 8 + sq("a8").x] == 0);
+
+		CHECK(whiteView.visible[sq("e5").y * 8 + sq("e5").x] == 1);
+		CHECK(whiteView.visible[sq("d5").y * 8 + sq("d5").x] == 1);
+		CHECK(whiteView.pieces[sq("d5").y * 8 + sq("d5").x] == 'p');
+		CHECK(whiteView.visible[sq("f5").y * 8 + sq("f5").x] == 0);
+
+		// Check is not enforced; capturing the enemy king ends the game immediately
+		ChessGame kingCapture(ChessMode::DarkChess, "4k3/8/8/8/8/8/8/4R1K1 w - -");
+		REQUIRE(moveSq(kingCapture, 0, "e1", "e8"));
+		REQUIRE(kingCapture.result().has_value());
+		CHECK(*kingCapture.result() == GameResult::win(0, EndReason::Normal));
+	}
+}
+
 TEST_CASE("ChessAi returns legal moves and finds mate-in-1")
 {
 	ChessAi ai(2);
