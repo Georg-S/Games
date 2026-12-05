@@ -2,6 +2,7 @@
 
 #include <QMap>
 #include <QPixmap>
+#include <QSoundEffect>
 
 #include <optional>
 #include <vector>
@@ -70,4 +71,7 @@ private:
 	QWidget* m_peekResponseBar = nullptr;
 	QPushButton* m_peekAcceptButton = nullptr;
 	QPushButton* m_peekDeclineButton = nullptr;
+
+	QSoundEffect m_moveSound;
+	QSoundEffect m_captureSound;
 };

@@ -2,7 +2,7 @@ if(DEFINED ENV{QT_MSVC_64} AND NOT CMAKE_PREFIX_PATH)
     list(APPEND CMAKE_PREFIX_PATH "$ENV{QT_MSVC_64}")
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Multimedia)
 
 set(CMAKE_AUTOUIC_SEARCH_PATHS "include")
 
@@ -69,7 +69,7 @@ set_target_properties(GamesClient PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
 target_include_directories(GamesClient PUBLIC include)
-target_link_libraries(GamesClient PRIVATE Qt6::Widgets GamesCommon GameCore)
+target_link_libraries(GamesClient PRIVATE Qt6::Widgets Qt6::Multimedia GamesCommon GameCore)
 
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT GamesClient)
 

@@ -12,6 +12,7 @@ A C++17 multiplayer board-game suite with a **Qt 6** desktop client (`GamesClien
     - **Swap** (standard rules + swap any two of your own pieces as a move)
     - **Trap** (secretly place 3 bombs on your pieces before play; capturing a bombed piece destroys both)
     - **Fog of War** (1-square visibility radius around your pieces; capture the enemy king to win)
+    - **Fog of War (Move Vision)** (visibility of your own pieces and all squares they can legally move to; capture the enemy king to win)
     - **Blindfold** (pieces hidden, illegal moves rejected, last move displayed, mutual board-peek request until next ply)
     - **Blindfold (Forgiving)** (pieces hidden, illegal moves discarded & pass the turn, check ignored, capture the enemy king to win, mutual board-peek request)
 - **Multiplayer & Lobby**
@@ -44,7 +45,7 @@ A C++17 multiplayer board-game suite with a **Qt 6** desktop client (`GamesClien
 - **CMake ≥ 3.21**
 - **Boost.Asio** headers (`BOOST_ROOT` or system Boost)
 - **OpenSSL 3.0+** (`OPENSSL_ROOT_DIR` or system OpenSSL)
-- **Qt 6** (`Core`, `Widgets`) — *only required when building `GamesClient`; set `-DGAMES_BUILD_CLIENT=OFF` on headless servers / Raspberry Pi*
+- **Qt 6** (`Core`, `Widgets`, `Multimedia`) — *only required when building `GamesClient`; set `-DGAMES_BUILD_CLIENT=OFF` on headless servers / Raspberry Pi*
 
 ## TLS Certificates
 

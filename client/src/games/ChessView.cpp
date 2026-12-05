@@ -9,6 +9,7 @@
 #include <QPalette>
 #include <QPen>
 #include <QPushButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -35,6 +36,9 @@ ChessView::ChessView(QWidget* parent)
 	m_rawPieces['n'] = QPixmap(":/images/chess/Knight_black.png");
 	m_rawPieces['p'] = QPixmap(":/images/chess/Pawn_black.png");
 	m_rawBomb = QPixmap(":/images/chess/bomb.png");
+
+	m_moveSound.setSource(QUrl("qrc:/sounds/move.wav"));
+	m_captureSound.setSource(QUrl("qrc:/sounds/capture.wav"));
 
 	// Root container for mode-specific controls (Trap setup & Blindfold controls)
 	m_modeControlsRoot = new QWidget(this);
@@ -141,10 +145,20 @@ void ChessView::applyViewData(const std::vector<uint8_t>& viewData)
 	if (!GameCore::ChessView::read(reader, decoded))
 		return;
 
+	const bool shouldPlayMoveSound = m_hasView && (decoded.ply > m_view.ply);
+
 	m_view = std::move(decoded);
 	m_hasView = true;
 	m_selected.reset();
 	m_legalTargets.clear();
+
+	if (shouldPlayMoveSound)
+	{
+		if (m_view.lastMoveCaptured != 0)
+			m_captureSound.play();
+		else
+			m_moveSound.play();
+	}
 
 	updateModeControls();
 	emit turnStatusChanged(m_view.currentSeat, m_view.result.has_value());

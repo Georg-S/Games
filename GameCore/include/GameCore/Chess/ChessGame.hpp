@@ -100,6 +100,8 @@ namespace GameCore
 		uint8_t boardRevealed = 0;     // Blindfold modes: 1 while peek is active until next ply
 		int8_t peekRequesterSeat = -1; // Blindfold modes: seat requesting peek, or -1 if none
 		uint8_t lastMoveDiscarded = 0; // BlindfoldForgiving: 1 if lastMove was invalid and skipped
+		uint8_t lastMoveCaptured = 0;  // 1 if the last move captured a piece (masked if hidden in fog)
+		uint16_t ply = 0;              // Total half-moves played so far (used for sound/change detection)
 		std::optional<GameResult> result;
 
 		void write(BinaryWriter& out) const;
@@ -169,6 +171,8 @@ namespace GameCore
 		std::array<bool, 2> m_setupReady = {};
 		std::optional<chess::Move> m_lastMove;
 		bool m_lastMoveDiscarded = false;
+		bool m_lastMoveCaptured = false;
+		uint16_t m_ply = 0;
 		bool m_boardRevealed = false;
 		int m_peekRequesterSeat = -1;
 		std::optional<chess::Position> m_lastExplosion;

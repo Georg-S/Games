@@ -197,6 +197,8 @@ namespace GameCore
 		out.write(boardRevealed);
 		out.write(peekRequesterSeat);
 		out.write(lastMoveDiscarded);
+		out.write(lastMoveCaptured);
+		out.write(ply);
 		writeOptionalResult(result, out);
 	}
 
@@ -246,6 +248,8 @@ namespace GameCore
 			&& in.read(out.boardRevealed)
 			&& in.read(out.peekRequesterSeat)
 			&& in.read(out.lastMoveDiscarded)
+			&& in.read(out.lastMoveCaptured)
+			&& in.read(out.ply)
 			&& readOptionalResult(in, out.result);
 	}
 
@@ -541,6 +545,9 @@ namespace GameCore
 				m_board.replacePiece(*promoPos, normalizePromotionChar(act.promotionPiece, color));
 
 			m_lastMove = move;
+			m_lastMoveDiscarded = false;
+			m_lastMoveCaptured = false;
+			++m_ply;
 			m_lastExplosion = std::nullopt;
 			m_currentSeat = 1 - m_currentSeat;
 			evaluateGameEnd();
@@ -562,6 +569,8 @@ namespace GameCore
 				m_board.resetEnPassantPossibility();
 				m_lastMove = move;
 				m_lastMoveDiscarded = true;
+				m_lastMoveCaptured = false;
+				++m_ply;
 				m_lastExplosion = std::nullopt;
 				m_boardRevealed = false;
 				m_peekRequesterSeat = -1;
@@ -592,8 +601,12 @@ namespace GameCore
 			return false;
 		}
 
+		const bool isCaptureMove = (m_board[move.to] != nullptr)
+			|| (chess::isPawn(movingPiece) && m_board.enPassantPossible(move.to));
+
 		m_lastExplosion = std::nullopt;
 		m_lastMoveDiscarded = false;
+		m_lastMoveCaptured = isCaptureMove;
 		m_boardRevealed = false;
 		m_peekRequesterSeat = -1;
 
@@ -639,6 +652,7 @@ namespace GameCore
 		}
 
 		m_lastMove = move;
+		++m_ply;
 		m_currentSeat = 1 - m_currentSeat;
 		evaluateGameEnd();
 
@@ -826,6 +840,15 @@ namespace GameCore
 		view.boardRevealed = m_boardRevealed ? 1u : 0u;
 		view.peekRequesterSeat = static_cast<int8_t>(m_peekRequesterSeat);
 		view.lastMoveDiscarded = m_lastMoveDiscarded ? 1u : 0u;
+		bool revealCapture = m_lastMoveCaptured;
+		if (revealCapture && isFogStyleMode(m_mode) && !who.isOmniscient() && !m_result.has_value() && m_lastMove.has_value())
+		{
+			const size_t toIdx = static_cast<size_t>(m_lastMove->to.y * chess::kBoardWidth + m_lastMove->to.x);
+			if (view.visible[toIdx] == 0)
+				revealCapture = false;
+		}
+		view.lastMoveCaptured = revealCapture ? 1u : 0u;
+		view.ply = m_ply;
 		view.result = m_result;
 		view.write(out);
 	}
