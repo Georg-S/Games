@@ -17,3 +17,7 @@ cmake_refresh_VS2022.bat
 /data/
 *.dat
 GamesClient.ini
+
+# Local Raspberry Pi deploy scripts (contain credentials)
+tools/deploy_pi.ps1
+tools/deploy_pi_certs.ps1
