@@ -2,6 +2,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDir>
 #include <QHBoxLayout>
@@ -47,10 +48,7 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 			applyTheme(m_settingsDialog->getTheme());
 		}
 	});
-	connect(m_ui->actionQuit, &QAction::triggered, this, []()
-	{
-		QApplication::quit();
-	});
+	connect(m_ui->actionQuit, &QAction::triggered, this, &QWidget::close);
 	connect(m_ui->actionAbout, &QAction::triggered, this, [this]()
 	{
 		QMessageBox::about(this, tr("About Games"), tr("Games client"));
@@ -267,8 +265,14 @@ MainWindow::MainWindow(bool autoConnectOnStart, QWidget* parent)
 		m_lobbyModel->removeRoom(msg.roomId);
 		if (auto it = m_gameWindows.find(msg.roomId); it != m_gameWindows.end())
 		{
-			it->second->forceCloseWithoutPrompt();
+			auto win = std::move(it->second);
 			m_gameWindows.erase(it);
+			if (win)
+			{
+				win->disconnect(this);
+				win->forceCloseWithoutPrompt();
+				win.release()->deleteLater();
+			}
 		}
 		updateUiState();
 	});
@@ -366,12 +370,65 @@ void MainWindow::autoSignIn(const QString& username, const QString& password, bo
 
 MainWindow::~MainWindow()
 {
-	closeAllGameWindows();
+	m_isClosing = true;
+	if (m_roomTable)
+	{
+		if (auto* selModel = m_roomTable->selectionModel())
+			selModel->disconnect(this);
+		m_roomTable->setModel(nullptr);
+	}
+	closeAllGameWindows(false);
 	if (m_networkClient)
 	{
 		m_networkClient->disconnect(this);
 		m_networkClient->disconnectFromServer(false);
 	}
+}
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+	const int runningGames = activeGameCount();
+	if (runningGames > 0)
+	{
+		const QString prompt = (runningGames == 1)
+			? tr("A game is currently running. Are you sure you want to close the client?")
+			: tr("%1 games are currently running. Are you sure you want to close the client?").arg(runningGames);
+		const auto reply = QMessageBox::question(
+			this,
+			tr("Close Client"),
+			prompt,
+			QMessageBox::Yes | QMessageBox::No,
+			QMessageBox::No);
+		if (reply != QMessageBox::Yes)
+		{
+			event->ignore();
+
+			return;
+		}
+	}
+
+	m_isClosing = true;
+	m_pendingAuthRequest.reset();
+	m_autoRegisterFallback.reset();
+
+	if (m_networkClient)
+	{
+		m_networkClient->disconnect(this);
+		m_networkClient->disconnectFromServer(false);
+	}
+
+	closeAllGameWindows(true);
+
+	if (m_statisticsDialog && m_statisticsDialog->isVisible())
+		m_statisticsDialog->close();
+	if (m_loginDialog && m_loginDialog->isVisible())
+		m_loginDialog->reject();
+	if (m_changePasswordDialog && m_changePasswordDialog->isVisible())
+		m_changePasswordDialog->reject();
+	if (m_createRoomDialog && m_createRoomDialog->isVisible())
+		m_createRoomDialog->reject();
+
+	event->accept();
 }
 
 void MainWindow::setupLobbyUi()
@@ -529,6 +586,9 @@ const Games::RoomSummary* MainWindow::selectedRoom() const
 
 void MainWindow::updateUiState()
 {
+	if (m_isClosing)
+		return;
+
 	const bool connected = m_networkClient->isConnected();
 	const bool loggedIn = connected && !m_loggedInUser.isEmpty();
 
@@ -576,6 +636,18 @@ void MainWindow::saveRememberedUsername(const QString& username, bool remember)
 	QSettings settings(m_settingsFilePath, QSettings::IniFormat);
 	settings.setValue("account/rememberUsername", remember);
 	settings.setValue("account/username", remember ? username : QString());
+}
+
+int MainWindow::activeGameCount() const
+{
+	int count = 0;
+	for (const auto& [id, win] : m_gameWindows)
+	{
+		if (win && win->isActiveGame())
+			++count;
+	}
+
+	return count;
 }
 
 void MainWindow::openOrFocusGameWindow(const Games::RoomInfoMsg& info)
@@ -636,12 +708,19 @@ void MainWindow::openOrFocusGameWindow(const Games::RoomInfoMsg& info)
 	m_gameWindows.emplace(roomId, std::move(win));
 }
 
-void MainWindow::closeAllGameWindows()
+void MainWindow::closeAllGameWindows(bool deferDelete)
 {
-	for (auto& [id, win] : m_gameWindows)
-	{
-		if (win)
-			win->forceCloseWithoutPrompt();
-	}
+	auto windows = std::move(m_gameWindows);
 	m_gameWindows.clear();
+
+	for (auto& [id, win] : windows)
+	{
+		if (!win)
+			continue;
+
+		win->disconnect(this);
+		win->forceCloseWithoutPrompt();
+		if (deferDelete)
+			win.release()->deleteLater();
+	}
 }

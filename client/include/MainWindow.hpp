@@ -20,6 +20,7 @@
 #include "game/GameWindow.hpp"
 
 class QAction;
+class QCloseEvent;
 class QLabel;
 class QPushButton;
 class QTableView;
@@ -36,6 +37,9 @@ public:
 	/// If `registerIfMissing` is true and login fails, retries once as a registration.
 	void autoSignIn(const QString& username, const QString& password, bool registerIfMissing = true);
 
+protected:
+	void closeEvent(QCloseEvent* event) override;
+
 private:
 	void setupLobbyUi();
 	void submitAuthRequest(const Games::AuthRequestMsg& req);
@@ -48,8 +52,9 @@ private:
 	void updateUiState();
 	void saveRememberedUsername(const QString& username, bool remember);
 	const Games::RoomSummary* selectedRoom() const;
+	int activeGameCount() const;
 	void openOrFocusGameWindow(const Games::RoomInfoMsg& info);
-	void closeAllGameWindows();
+	void closeAllGameWindows(bool deferDelete = true);
 
 	std::unique_ptr<Ui::MainWindow> m_ui;
 	std::unique_ptr<SettingsDialog> m_settingsDialog;
@@ -82,4 +87,5 @@ private:
 	std::optional<Games::AuthRequestMsg> m_pendingAuthRequest;
 	std::optional<Games::AuthRequestMsg> m_autoRegisterFallback;
 	std::vector<Games::CatalogEntry> m_catalog;
+	bool m_isClosing = false;
 };

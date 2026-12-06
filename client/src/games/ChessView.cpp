@@ -1,6 +1,7 @@
 #include "games/ChessView.hpp"
 
 #include <QDialog>
+#include <QHideEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -130,6 +131,19 @@ ChessView::ChessView(QWidget* parent)
 		GameCore::ChessAction::declinePeek().write(writer);
 		emit actionSubmitted(writer.takeData());
 	});
+}
+
+ChessView::~ChessView()
+{
+	m_moveSound.stop();
+	m_captureSound.stop();
+}
+
+void ChessView::hideEvent(QHideEvent* event)
+{
+	m_moveSound.stop();
+	m_captureSound.stop();
+	GameView::hideEvent(event);
 }
 
 void ChessView::setAssignedSeat(int seat, bool isSpectator)

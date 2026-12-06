@@ -157,11 +157,14 @@ void NetworkClient::sendRaw(std::shared_ptr<net::Message> msg)
 
 void NetworkClient::pollMessages()
 {
-	if (!m_client)
-		return;
+	while (m_client)
+	{
+		auto msg = m_client->getAndRemoveFirstMessage();
+		if (!msg)
+			break;
 
-	while (auto msg = m_client->getAndRemoveFirstMessage())
 		dispatchMessage(*msg);
+	}
 }
 
 void NetworkClient::dispatchMessage(const net::Message& msg)
@@ -178,6 +181,7 @@ void NetworkClient::dispatchMessage(const net::Message& msg)
 	if (rawType == net::CONNECTION_CLOSED)
 	{
 		m_connected = false;
+		m_pollTimer.stop();
 		emit disconnected();
 
 		return;
@@ -185,6 +189,7 @@ void NetworkClient::dispatchMessage(const net::Message& msg)
 	if (rawType == net::UNABLE_TO_CONNECT)
 	{
 		m_connected = false;
+		m_pollTimer.stop();
 		emit connectionFailed();
 
 		return;

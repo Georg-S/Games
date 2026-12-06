@@ -29,6 +29,9 @@ public:
 
 	uint32_t roomId() const;
 
+	/// Returns true when the local player is actively playing an unfinished game in this window.
+	bool isActiveGame() const;
+
 	void applyRoomInfo(const Games::RoomInfoMsg& info);
 	void updateRoomSummary(const Games::RoomSummary& summary);
 	void applyGameView(const Games::GameViewMsg& msg);

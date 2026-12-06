@@ -2,6 +2,7 @@
 
 #include <QCloseEvent>
 #include <QMessageBox>
+#include <QPointer>
 #include <QStringList>
 
 #include "GameCore/IGame.hpp"
@@ -91,11 +92,14 @@ GameWindow::GameWindow(
 	});
 	connect(m_ui->resignButton, &QPushButton::clicked, this, [this]()
 	{
+		QPointer<GameWindow> self(this);
 		const auto reply = QMessageBox::question(
 			this,
 			tr("Resign Game"),
-			tr("Are you sure you want to resign?"));
-		if (reply == QMessageBox::Yes)
+			tr("Are you sure you want to resign?"),
+			QMessageBox::Yes | QMessageBox::No,
+			QMessageBox::No);
+		if (self && !m_skipClosePrompt && reply == QMessageBox::Yes)
 			emit resignRequested(m_summary.roomId);
 	});
 	connect(m_ui->perspectiveCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index)
@@ -115,6 +119,13 @@ GameWindow::GameWindow(
 uint32_t GameWindow::roomId() const
 {
 	return m_summary.roomId;
+}
+
+bool GameWindow::isActiveGame() const
+{
+	return !m_isSpectator
+		&& m_summary.status == Games::RoomStatus::Playing
+		&& !m_gameOver;
 }
 
 void GameWindow::applyRoomInfo(const Games::RoomInfoMsg& info)
@@ -258,20 +269,34 @@ void GameWindow::applyRequestState(const Games::RequestStateMsg& msg)
 void GameWindow::forceCloseWithoutPrompt()
 {
 	m_skipClosePrompt = true;
+	m_clockTimer.stop();
 	close();
 }
 
 void GameWindow::closeEvent(QCloseEvent* event)
 {
-	if (!m_skipClosePrompt
-		&& !m_isSpectator
-		&& m_summary.status == Games::RoomStatus::Playing
-		&& !m_gameOver)
+	if (!m_skipClosePrompt && isActiveGame())
 	{
+		QPointer<GameWindow> self(this);
 		const auto reply = QMessageBox::question(
 			this,
 			tr("Leave Active Game"),
-			tr("Closing this window will resign the active game. Continue?"));
+			tr("Closing this window will resign the active game. Continue?"),
+			QMessageBox::Yes | QMessageBox::No,
+			QMessageBox::No);
+		if (!self)
+		{
+			event->accept();
+
+			return;
+		}
+		if (m_skipClosePrompt)
+		{
+			m_clockTimer.stop();
+			event->accept();
+
+			return;
+		}
 		if (reply != QMessageBox::Yes)
 		{
 			event->ignore();
@@ -280,6 +305,7 @@ void GameWindow::closeEvent(QCloseEvent* event)
 		}
 	}
 
+	m_clockTimer.stop();
 	if (!m_skipClosePrompt)
 		emit leaveRequested(m_summary.roomId);
 

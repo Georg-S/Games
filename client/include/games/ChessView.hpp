@@ -21,6 +21,7 @@ class ChessView : public GameView
 	Q_OBJECT
 public:
 	explicit ChessView(QWidget* parent = nullptr);
+	~ChessView() override;
 
 	void setAssignedSeat(int seat, bool isSpectator) override;
 	void applyViewData(const std::vector<uint8_t>& viewData) override;
@@ -29,6 +30,7 @@ public:
 protected:
 	void paintEvent(QPaintEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;
+	void hideEvent(QHideEvent* event) override;
 
 private:
 	QRect boardRect() const;
